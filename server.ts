@@ -3349,10 +3349,7 @@ async function bootstrapServer() {
         invalidCount: validation.invalidRows.length,
         duplicateInFileCount: validation.duplicateInFile.length,
         duplicateInDbCount: validation.duplicateInDb.length,
-        validPreview: validation.validRows.slice(0, 100).map(({ pin, ...rest }) => ({
-          ...rest,
-          hasPin: Boolean(pin),
-        })),
+        validPreview: validation.validRows.slice(0, 100),
         invalidRows: validation.invalidRows.slice(0, 100),
         duplicateInDb: validation.duplicateInDb.slice(0, 100),
       });
@@ -3402,16 +3399,16 @@ async function bootstrapServer() {
           const participant: StoredParticipant = {
             id: makeId('stu'),
             specialId: row.specialId,
-            name: row.name,
-            registrationNumber: row.registrationNumber,
+            name: '',
+            registrationNumber: '',
             receiptNumber: row.receiptNumber,
-            branch: row.branch,
-            year: row.year,
-            classroom: row.classroom,
-            section: row.classroom || row.branch,
+            branch: '',
+            year: '',
+            classroom: '',
+            section: '',
             batchId: row.batchId || 'batch_1',
             active: true,
-            pinHash: row.pin ? hashPassword(row.pin) : null,
+            pinHash: null,
             createdAt: nowIso,
             updatedAt: nowIso,
           };
@@ -3454,25 +3451,11 @@ async function bootstrapServer() {
 
   app.post('/api/admin/students',  async (req, res) => {
     const specialId = cleanString(req.body?.specialId, 40).toUpperCase().replace(/\s+/g, '-');
-    const name = cleanString(req.body?.name, 100);
-    const registrationNumber = cleanString(req.body?.registrationNumber, 50);
     const receiptNumber = cleanString(req.body?.receiptNumber, 60).toUpperCase();
-    const branch = cleanString(req.body?.branch, 60);
-    const year = cleanString(req.body?.year, 24);
-    const classroom = cleanString(req.body?.classroom ?? req.body?.section, 50);
     const batchId = cleanString(req.body?.batchId, 20) || 'batch_1';
-    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
 
     if (!specialId || !/^[A-Z0-9_-]{3,40}$/.test(specialId)) {
       res.status(400).json({ error: 'Participant ID must be 3–40 letters, numbers, hyphens, or underscores.' });
-      return;
-    }
-    if (!name || name.length < 2) {
-      res.status(400).json({ error: 'Participant name is required (min 2 characters).' });
-      return;
-    }
-    if (pin && (pin.length < 4 || pin.length > 24)) {
-      res.status(400).json({ error: 'Optional Access PIN must be 4–24 characters.' });
       return;
     }
     if (safeCompareStrings(specialId, getAdminLoginId())) {
@@ -3488,16 +3471,16 @@ async function bootstrapServer() {
     const participant: StoredParticipant = {
       id: makeId('stu'),
       specialId,
-      name,
-      registrationNumber,
+      name: '',
+      registrationNumber: '',
       receiptNumber,
-      branch,
-      year,
-      classroom,
-      section: classroom || branch,
+      branch: '',
+      year: '',
+      classroom: '',
+      section: '',
       batchId,
       active: true,
-      pinHash: pin ? hashPassword(pin) : null,
+      pinHash: null,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -3541,49 +3524,17 @@ async function bootstrapServer() {
       }
       student.specialId = nextId;
     }
-    if (req.body?.name !== undefined) {
-      const name = cleanString(req.body.name, 100);
-      if (!name || name.length < 2) {
-        res.status(400).json({ error: 'Participant name cannot be empty.' });
-        return;
-      }
-      student.name = name;
-    }
-    if (req.body?.registrationNumber !== undefined) {
-      student.registrationNumber = cleanString(req.body.registrationNumber, 50);
-    }
     if (req.body?.receiptNumber !== undefined) {
       student.receiptNumber = cleanString(req.body.receiptNumber, 60).toUpperCase();
     }
-    if (req.body?.branch !== undefined) {
-      student.branch = cleanString(req.body.branch, 60);
-    }
-    if (req.body?.year !== undefined) {
-      student.year = cleanString(req.body.year, 24);
-    }
-    if (req.body?.classroom !== undefined || req.body?.section !== undefined) {
-      student.classroom = cleanString(req.body.classroom ?? req.body.section, 50);
-    }
-    student.section = student.classroom || student.branch;
     if (req.body?.batchId !== undefined) {
       student.batchId = cleanString(req.body.batchId, 20) || 'batch_1';
     }
-
     if (req.body?.active !== undefined) {
       student.active = Boolean(req.body.active);
       if (!student.active) {
         await database.releaseStudentSessionLocks(student.id);
       }
-    }
-    if (req.body?.clearPin === true) {
-      student.pinHash = null;
-    } else if (typeof req.body?.pin === 'string' && req.body.pin.trim().length > 0) {
-      const pin = req.body.pin.trim();
-      if (pin.length < 4 || pin.length > 24) {
-        res.status(400).json({ error: 'Optional Access PIN must be 4–24 characters.' });
-        return;
-      }
-      student.pinHash = hashPassword(pin);
     }
     student.updatedAt = new Date().toISOString();
     await database.updateParticipant(student);

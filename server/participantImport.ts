@@ -3,20 +3,13 @@ import ExcelJS from 'exceljs';
 export interface ParsedParticipantInput {
   rowNumber: number;
   specialId: string;
-  name: string;
   receiptNumber: string;
-  registrationNumber: string;
-  branch: string;
-  year: string;
-  classroom: string;
   batchId: string;
-  pin: string;
 }
 
 export interface InvalidImportRow {
   rowNumber: number;
   specialId: string;
-  name: string;
   errors: string[];
 }
 
@@ -33,26 +26,14 @@ const MAX_IMPORT_ROWS = 5000;
 
 export const TEMPLATE_HEADERS = [
   'Participant ID',
-  'Participant Name',
   'Receipt Number',
-  'Registration Number',
-  'Branch',
-  'Year',
-  'Classroom',
   'Batch',
-  'Access PIN',
 ] as const;
 
 type FieldKey =
   | 'specialId'
-  | 'name'
   | 'receiptNumber'
-  | 'registrationNumber'
-  | 'branch'
-  | 'year'
-  | 'classroom'
-  | 'batchId'
-  | 'pin';
+  | 'batchId';
 
 const HEADER_ALIASES: Record<FieldKey, string[]> = {
   specialId: [
@@ -63,13 +44,6 @@ const HEADER_ALIASES: Record<FieldKey, string[]> = {
     'candidateid',
     'studentid',
     'participantcode',
-  ],
-  name: [
-    'participantname',
-    'name',
-    'fullname',
-    'studentname',
-    'candidatename',
   ],
   receiptNumber: [
     'receiptnumber',
@@ -82,31 +56,6 @@ const HEADER_ALIASES: Record<FieldKey, string[]> = {
     'feereceiptno',
     'transactionid',
   ],
-  registrationNumber: [
-    'registrationnumber',
-    'registrationno',
-    'regno',
-    'regnumber',
-    'rollnumber',
-    'rollno',
-    'usn',
-    'htno',
-    'hallticket',
-    'hallticketno',
-  ],
-  branch: ['branch', 'department', 'dept', 'program', 'stream', 'course'],
-  year: ['year', 'academicyear', 'yr', 'semester', 'sem', 'studyyear'],
-  classroom: [
-    'classroom',
-    'room',
-    'roomno',
-    'hall',
-    'section',
-    'batch',
-    'lab',
-    'venue',
-  ],
-  pin: ['accesspin', 'pin', 'optionalaccesspin', 'optionalpin', 'passcode', 'password'],
   batchId: ['batch', 'batchid', 'batch_number', 'batchnumber', 'group'],
 };
 
@@ -257,11 +206,6 @@ export function validateParticipantMatrix(
       'Missing required column "Participant ID". Download the template to see the expected column headers.'
     );
   }
-  if (!Array.from(colToField.values()).includes('name')) {
-    throw new Error(
-      'Missing required column "Participant Name". Download the template to see the expected column headers.'
-    );
-  }
 
   const dataRows = matrix.slice(1);
   if (dataRows.length > MAX_IMPORT_ROWS) {
@@ -286,14 +230,8 @@ export function validateParticipantMatrix(
 
     const record: Record<FieldKey, string> = {
       specialId: '',
-      name: '',
       receiptNumber: '',
-      registrationNumber: '',
-      branch: '',
-      year: '',
-      classroom: '',
       batchId: 'batch_1',
-      pin: '',
     };
 
     for (const [colIdx, field] of colToField.entries()) {
@@ -301,14 +239,8 @@ export function validateParticipantMatrix(
     }
 
     const specialId = record.specialId.toUpperCase().replace(/\s+/g, '-').slice(0, 40);
-    const name = record.name.slice(0, 100);
     const receiptNumber = record.receiptNumber.toUpperCase().trim().slice(0, 60);
-    const registrationNumber = record.registrationNumber.slice(0, 50);
-    const branch = record.branch.slice(0, 60);
-    const year = record.year.slice(0, 24);
-    const classroom = record.classroom.slice(0, 50);
     const batchId = (record.batchId || 'batch_1').trim().toLowerCase().replace(/\s+/g, '_').slice(0, 20) || 'batch_1';
-    const pin = record.pin.trim();
 
     const errors: string[] = [];
 
@@ -320,18 +252,8 @@ export function validateParticipantMatrix(
       errors.push('This Participant ID is reserved for system administration.');
     }
 
-    if (!name) {
-      errors.push('Participant Name is required.');
-    } else if (name.length < 2) {
-      errors.push('Participant Name must be at least 2 characters.');
-    }
-
-    if (pin && (pin.length < 4 || pin.length > 24)) {
-      errors.push('Optional Access PIN must be 4–24 characters.');
-    }
-
     if (errors.length > 0) {
-      invalidRows.push({ rowNumber, specialId, name, errors });
+      invalidRows.push({ rowNumber, specialId, errors });
       continue;
     }
 
@@ -341,7 +263,6 @@ export function validateParticipantMatrix(
       invalidRows.push({
         rowNumber,
         specialId,
-        name,
         errors: [`Duplicate Participant ID in file (already seen on row ${firstRow}).`],
       });
       continue;
@@ -349,21 +270,15 @@ export function validateParticipantMatrix(
     seenInFile.set(specialId, rowNumber);
 
     if (existingIds.has(specialId)) {
-      duplicateInDb.push({ rowNumber, specialId, name });
+      duplicateInDb.push({ rowNumber, specialId, name: specialId });
       continue;
     }
 
     validRows.push({
       rowNumber,
       specialId,
-      name,
       receiptNumber,
-      registrationNumber,
-      branch,
-      year,
-      classroom,
       batchId,
-      pin,
     });
   }
 
@@ -384,14 +299,8 @@ export async function buildTemplateXlsxBuffer(): Promise<Buffer> {
   const sheet = workbook.addWorksheet('Participants');
   sheet.columns = [
     { header: 'Participant ID', key: 'specialId', width: 20 },
-    { header: 'Participant Name', key: 'name', width: 28 },
     { header: 'Receipt Number', key: 'receiptNumber', width: 22 },
-    { header: 'Registration Number', key: 'registrationNumber', width: 24 },
-    { header: 'Branch', key: 'branch', width: 18 },
-    { header: 'Year', key: 'year', width: 12 },
-    { header: 'Classroom', key: 'classroom', width: 18 },
     { header: 'Batch', key: 'batchId', width: 10 },
-    { header: 'Access PIN', key: 'pin', width: 16 },
   ];
 
   const headerRow = sheet.getRow(1);
@@ -405,7 +314,6 @@ export async function buildTemplateXlsxBuffer(): Promise<Buffer> {
   headerRow.height = 24;
   sheet.views = [{ state: 'frozen', ySplit: 1 }];
 
-  // Add a separate instructions worksheet so row 2 on Participants stays clean for actual records
   const guide = workbook.addWorksheet('Instructions');
   guide.columns = [
     { header: 'Column', key: 'col', width: 24 },
@@ -420,44 +328,14 @@ export async function buildTemplateXlsxBuffer(): Promise<Buffer> {
       notes: 'Unique ID (3–40 letters, numbers, hyphens, or underscores). Stored in uppercase. Duplicates are rejected.',
     },
     {
-      col: 'Participant Name',
-      req: 'Yes',
-      notes: 'Official full name of the registered participant (2–100 characters).',
-    },
-    {
       col: 'Receipt Number',
       req: 'Recommended',
       notes: 'Official payment / registration receipt number verified together with Participant ID at login (up to 60 characters).',
     },
     {
-      col: 'Registration Number',
-      req: 'Optional',
-      notes: 'College roll number or university registration number (up to 50 characters).',
-    },
-    {
-      col: 'Branch',
-      req: 'Optional',
-      notes: 'Department or branch, e.g., CSE, ECE, AI & DS (up to 60 characters).',
-    },
-    {
-      col: 'Year',
-      req: 'Optional',
-      notes: 'Academic year, e.g., 1st Year, 2nd Year, III, IV (up to 24 characters).',
-    },
-    {
-      col: 'Classroom',
-      req: 'Optional',
-      notes: 'Assigned examination room, lab, or section (up to 50 characters).',
-    },
-    {
       col: 'Batch',
       req: 'Recommended',
-      notes: 'Competition batch assignment, e.g. batch_1 or batch_2. Defaults to batch_1 if omitted. Used for batch-scoped quiz eligibility.',
-    },
-    {
-      col: 'Access PIN',
-      req: 'Optional',
-      notes: 'Individual 4–24 character PIN hashed securely on the server for additional login verification.',
+      notes: 'Competition batch assignment, e.g. batch_1 or batch_2. Defaults to batch_1 if omitted.',
     },
   ]);
 
@@ -468,3 +346,4 @@ export async function buildTemplateXlsxBuffer(): Promise<Buffer> {
 export function buildTemplateCsv(): string {
   return `${TEMPLATE_HEADERS.join(',')}\n`;
 }
+

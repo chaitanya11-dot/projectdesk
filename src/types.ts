@@ -302,6 +302,7 @@ export interface StudentProfile {
   hasPin: boolean;
   createdAt: string;
   updatedAt?: string;
+  // legacy fields kept for backward compat
   stats?: {
     attemptsCount: number;
     submittedCount: number;
@@ -323,20 +324,13 @@ export interface ParticipantCounts {
 export interface ImportPreviewRow {
   rowNumber: number;
   specialId: string;
-  name: string;
   receiptNumber?: string;
-  registrationNumber: string;
-  branch: string;
-  year: string;
-  classroom: string;
   batchId?: string;
-  hasPin: boolean;
 }
 
 export interface ImportInvalidRow {
   rowNumber: number;
   specialId: string;
-  name: string;
   errors: string[];
 }
 
