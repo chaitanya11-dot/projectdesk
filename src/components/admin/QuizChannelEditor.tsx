@@ -38,6 +38,35 @@ import type {
   StudentProfile,
 } from '../../types';
 
+type CompetitionRound = 'round_1' | 'round_2';
+type CompetitionBatch = 'batch_1' | 'batch_2';
+
+const COMPETITION_ROUND_LABELS: Record<CompetitionRound, string> = {
+  round_1: 'Round 1',
+  round_2: 'Round 2',
+};
+const COMPETITION_BATCH_LABELS: Record<CompetitionBatch, string> = {
+  batch_1: 'Batch 1',
+  batch_2: 'Batch 2',
+};
+
+/** Resolves the server-side question bank file for a round + batch combination, e.g. round_2 + batch_1 -> round_2_batch_1.json. */
+function competitionBankFilename(round: CompetitionRound, batch: CompetitionBatch): string {
+  return `round_${round === 'round_1' ? '1' : '2'}_batch_${batch === 'batch_1' ? '1' : '2'}.json`;
+}
+
+function inferCompetitionRoundBatch(filename: string | undefined): {
+  round: CompetitionRound | null;
+  batch: CompetitionBatch | null;
+} {
+  const m = filename?.match(/^round_(1|2)_batch_(1|2)\.json$/);
+  if (!m) return { round: null, batch: null };
+  return {
+    round: `round_${m[1]}` as CompetitionRound,
+    batch: `batch_${m[2]}` as CompetitionBatch,
+  };
+}
+
 interface QuizChannelEditorProps {
   existingQuiz: AdminQuiz | null;
   poolSummary: PoolSummary | null;
@@ -263,8 +292,14 @@ export function QuizChannelEditor({
   const [subject, setSubject] = useState(existingQuiz?.subject ?? 'Artificial Intelligence');
   const [description, setDescription] = useState(existingQuiz?.description ?? '');
   const [durationMinutes, setDurationMinutes] = useState(existingQuiz?.durationMinutes ?? 30);
-  const [config, setConfig] = useState<QuizChannelConfig>(() =>
-    hydrateInitialConfig(existingQuiz, poolSummary)
+  const initialConfig = hydrateInitialConfig(existingQuiz, poolSummary);
+  const [config, setConfig] = useState<QuizChannelConfig>(() => initialConfig);
+  const initialRoundBatch = inferCompetitionRoundBatch(initialConfig.retrieval.selectedFiles[0]);
+  const [competitionRound, setCompetitionRound] = useState<CompetitionRound | null>(
+    initialRoundBatch.round
+  );
+  const [competitionBatch, setCompetitionBatch] = useState<CompetitionBatch | null>(
+    initialRoundBatch.batch
   );
 
   // Emergency deadline extension form (when locked)
@@ -412,6 +447,27 @@ export function QuizChannelEditor({
         marking: nextMarking,
       };
     });
+    if (mode !== 'selected_files') {
+      setCompetitionRound(null);
+      setCompetitionBatch(null);
+    }
+  };
+
+  /** Applies a round + batch selection: switches retrieval to the matching server-side bank file. */
+  const applyCompetitionSelection = (round: CompetitionRound, batch: CompetitionBatch) => {
+    const filename = competitionBankFilename(round, batch);
+    setConfig((prev) => ({
+      ...prev,
+      retrieval: {
+        ...prev.retrieval,
+        mode: 'selected_files',
+        selectedFiles: [filename],
+        selectedSets: [],
+        selectedCategories: [],
+      },
+    }));
+    setCompetitionRound(round);
+    setCompetitionBatch(batch);
   };
 
   /**
@@ -1054,6 +1110,84 @@ export function QuizChannelEditor({
             </div>
           )}
         </div>
+
+        {/* Competition Round & Batch — selects the server-side question bank file */}
+        {!isLocked && (
+          <section className="rounded-xl border border-cyan/30 bg-cyan/5 px-4 py-3 space-y-3">
+            <div className="flex items-center gap-2">
+              <Sliders className="h-3 w-3 text-cyan" />
+              <span className="text-xs font-semibold text-cyan uppercase tracking-wider">
+                Competition Round &amp; Batch
+              </span>
+            </div>
+            <p className="text-xs text-ink-secondary">
+              Choose which competition round and batch to draw questions from. This selects the matching
+              server-side question bank file ({'round_<round>_batch_<batch>.json'}) and switches retrieval
+              to &ldquo;Selected JSON files&rdquo;.
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-ink-secondary">Competition Round</label>
+                <select
+                  value={competitionRound ?? ''}
+                  onChange={(e) => {
+                    const next = e.target.value as CompetitionRound;
+                    setCompetitionRound(next);
+                    if (competitionBatch) applyCompetitionSelection(next, competitionBatch);
+                  }}
+                  disabled={isLocked}
+                  className="mt-1.5 w-full rounded-lg border border-border-strong bg-[#070C18] px-3.5 py-2 text-sm text-ink focus:border-cyan disabled:opacity-50"
+                >
+                  <option value="">— Select round —</option>
+                  {Object.entries(COMPETITION_ROUND_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-ink-secondary">Competition Batch</label>
+                <select
+                  value={competitionBatch ?? ''}
+                  onChange={(e) => {
+                    const next = e.target.value as CompetitionBatch;
+                    setCompetitionBatch(next);
+                    if (competitionRound) applyCompetitionSelection(competitionRound, next);
+                  }}
+                  disabled={isLocked}
+                  className="mt-1.5 w-full rounded-lg border border-border-strong bg-[#070C18] px-3.5 py-2 text-sm text-ink focus:border-cyan disabled:opacity-50"
+                >
+                  <option value="">— Select batch —</option>
+                  {Object.entries(COMPETITION_BATCH_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col justify-end">
+                {competitionRound && competitionBatch ? (
+                  <>
+                    <p className="text-[11px] font-mono text-ink-secondary">Bank file</p>
+                    <p className="font-mono text-xs text-ink truncate">
+                      {competitionBankFilename(competitionRound, competitionBatch)}
+                    </p>
+                    {poolSummary && (
+                      <p className="mt-0.5 text-[11px] text-ink-muted tabular-nums">
+                        {(
+                          poolSummary.byFile.find(
+                            (f) => f.filename === competitionBankFilename(competitionRound, competitionBatch)
+                          )?.count ?? 0
+                        )} questions available
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-[11px] text-ink-muted">
+                    Select a round and batch to choose the bank file.
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
 
         {!isLocked && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan/30 bg-cyan/5 px-4 py-3">

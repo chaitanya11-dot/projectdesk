@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
+export type QuestionDifficulty = 'easy' | 'medium' | 'hard' | 'challenging';
 export type DifficultyTier = 'basic' | 'intermediate' | 'hard' | 'very_hard';
 
 export const DIFFICULTY_TIERS: DifficultyTier[] = [
@@ -145,6 +145,7 @@ export function normalizeDifficultyTier(raw: unknown): DifficultyTier {
     if (
       lower === 'very_hard' ||
       lower === 'veryhard' ||
+      lower === 'challenging' ||
       lower === 'expert' ||
       lower === 'advanced' ||
       lower === 'level_4'
