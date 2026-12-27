@@ -411,10 +411,7 @@ export function AdminStudentsTab({
           <p className="text-xs font-medium text-ink-muted">Disabled IDs</p>
           <p className="mt-1.5 font-mono text-2xl font-bold text-ink-secondary tabular-nums">{dbDisabled}</p>
         </div>
-        <div className="rounded-xl card-dark p-4">
-          <p className="text-xs font-medium text-ink-muted">PIN Protected</p>
-          <p className="mt-1.5 font-mono text-2xl font-bold text-purple tabular-nums">{dbPin}</p>
-        </div>
+
       </div>
 
       {error && (
