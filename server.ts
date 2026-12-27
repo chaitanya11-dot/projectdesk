@@ -3409,6 +3409,7 @@ async function bootstrapServer() {
             year: row.year,
             classroom: row.classroom,
             section: row.classroom || row.branch,
+            batchId: row.batchId || 'batch_1',
             active: true,
             pinHash: row.pin ? hashPassword(row.pin) : null,
             createdAt: nowIso,
@@ -3459,6 +3460,7 @@ async function bootstrapServer() {
     const branch = cleanString(req.body?.branch, 60);
     const year = cleanString(req.body?.year, 24);
     const classroom = cleanString(req.body?.classroom ?? req.body?.section, 50);
+    const batchId = cleanString(req.body?.batchId, 20) || 'batch_1';
     const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
 
     if (!specialId || !/^[A-Z0-9_-]{3,40}$/.test(specialId)) {
@@ -3493,6 +3495,7 @@ async function bootstrapServer() {
       year,
       classroom,
       section: classroom || branch,
+      batchId,
       active: true,
       pinHash: pin ? hashPassword(pin) : null,
       createdAt: nowIso,
@@ -3562,6 +3565,9 @@ async function bootstrapServer() {
       student.classroom = cleanString(req.body.classroom ?? req.body.section, 50);
     }
     student.section = student.classroom || student.branch;
+    if (req.body?.batchId !== undefined) {
+      student.batchId = cleanString(req.body.batchId, 20) || 'batch_1';
+    }
 
     if (req.body?.active !== undefined) {
       student.active = Boolean(req.body.active);

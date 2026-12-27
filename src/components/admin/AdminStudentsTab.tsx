@@ -72,6 +72,7 @@ export function AdminStudentsTab({
   const [branchFilter, setBranchFilter] = useState('all');
   const [yearFilter, setYearFilter] = useState('all');
   const [classroomFilter, setClassroomFilter] = useState('all');
+  const [batchFilter, setBatchFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
   const [panel, setPanel] = useState<'none' | 'add' | 'import'>('none');
 
@@ -83,6 +84,7 @@ export function AdminStudentsTab({
   const [branch, setBranch] = useState('');
   const [year, setYear] = useState('');
   const [classroom, setClassroom] = useState('');
+  const [batchId, setBatchId] = useState('batch_1');
   const [pin, setPin] = useState('');
 
   // Edit Participant modal
@@ -94,6 +96,7 @@ export function AdminStudentsTab({
   const [editBranch, setEditBranch] = useState('');
   const [editYear, setEditYear] = useState('');
   const [editClassroom, setEditClassroom] = useState('');
+  const [editBatchId, setEditBatchId] = useState('batch_1');
   const [editPin, setEditPin] = useState('');
   const [editClearPin, setEditClearPin] = useState(false);
 
@@ -132,12 +135,20 @@ export function AdminStudentsTab({
     return ['all', ...Array.from(vals).sort()];
   }, [students]);
 
+  const batches = useMemo(() => {
+    const vals = new Set<string>(
+      students.map((s) => s.batchId).filter((v): v is string => Boolean(v))
+    );
+    return ['all', ...Array.from(vals).sort()];
+  }, [students]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return students.filter((s) => {
       if (branchFilter !== 'all' && s.branch !== branchFilter) return false;
       if (yearFilter !== 'all' && s.year !== yearFilter) return false;
       if (classroomFilter !== 'all' && (s.classroom || s.section) !== classroomFilter) return false;
+      if (batchFilter !== 'all' && s.batchId !== batchFilter) return false;
       if (statusFilter === 'active' && !s.active) return false;
       if (statusFilter === 'disabled' && s.active) return false;
       if (q) {
@@ -168,6 +179,7 @@ export function AdminStudentsTab({
         branch: branch.trim(),
         year: year.trim(),
         classroom: classroom.trim(),
+        batchId: batchId || 'batch_1',
         pin: pin.trim() || undefined,
       });
       setSpecialId('');
@@ -177,6 +189,7 @@ export function AdminStudentsTab({
       setBranch('');
       setYear('');
       setClassroom('');
+      setBatchId('batch_1');
       setPin('');
       setPanel('none');
       setNotice('Participant saved to database.');
@@ -198,6 +211,7 @@ export function AdminStudentsTab({
     setEditBranch(s.branch || '');
     setEditYear(s.year || '');
     setEditClassroom(s.classroom || s.section || '');
+    setEditBatchId(s.batchId || 'batch_1');
     setEditPin('');
     setEditClearPin(false);
   };
@@ -217,6 +231,7 @@ export function AdminStudentsTab({
         branch: editBranch.trim(),
         year: editYear.trim(),
         classroom: editClassroom.trim(),
+        batchId: editBatchId || 'batch_1',
         clearPin: editClearPin,
         pin: !editClearPin && editPin.trim() ? editPin.trim() : undefined,
       });
@@ -381,6 +396,7 @@ export function AdminStudentsTab({
         'Branch',
         'Year',
         'Classroom',
+        'Batch',
         'Status',
         'PIN Protected',
         'Submissions',
@@ -395,6 +411,7 @@ export function AdminStudentsTab({
         s.branch || '',
         s.year || '',
         s.classroom || s.section || '',
+        s.batchId || 'batch_1',
         s.active ? 'Active' : 'Disabled',
         s.hasPin ? 'Yes' : 'No',
         s.stats?.submittedCount ?? 0,
@@ -754,6 +771,17 @@ export function AdminStudentsTab({
               />
             </div>
             <div>
+              <label className="block text-xs font-semibold text-ink-secondary">Batch</label>
+              <select
+                value={batchId}
+                onChange={(e) => setBatchId(e.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-border-strong bg-[#070C18] px-3 py-2 text-sm text-ink focus:border-cyan"
+              >
+                <option value="batch_1">Batch 1</option>
+                <option value="batch_2">Batch 2</option>
+              </select>
+            </div>
+            <div>
               <label className="block text-xs font-semibold text-ink-secondary">Optional Access PIN</label>
               <input
                 type="password"
@@ -833,6 +861,19 @@ export function AdminStudentsTab({
               ))}
             </select>
           )}
+          {batches.length > 1 && (
+            <select
+              value={batchFilter}
+              onChange={(e) => setBatchFilter(e.target.value)}
+              aria-label="Filter by batch"
+              className="rounded-lg border border-border-strong bg-[#070C18] px-3 py-2 text-xs font-medium text-ink focus:border-cyan"
+            >
+              {batches.map((b) => {
+                const label = b === 'all' ? 'All Batches' : b.replace('_', ' ').toUpperCase();
+                return <option key={b} value={b}>{label}</option>;
+              })}
+            </select>
+          )}
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'disabled')}
@@ -858,6 +899,7 @@ export function AdminStudentsTab({
                 <th className="py-3.5 px-3">Reg. No.</th>
                 <th className="py-3.5 px-3">Branch / Year</th>
                 <th className="py-3.5 px-3">Classroom</th>
+                <th className="py-3.5 px-3">Batch</th>
                 <th className="py-3.5 px-3">Status</th>
                 <th className="py-3.5 px-3 text-right">Attempts</th>
                 <th className="py-3.5 pl-3 pr-5 text-right">Actions</th>
@@ -888,6 +930,9 @@ export function AdminStudentsTab({
                   </td>
                   <td className="py-3 px-3 text-xs text-ink-muted">
                     {s.classroom || s.section || '—'}
+                  </td>
+                  <td className="py-3 px-3 font-mono text-xs text-ink-secondary whitespace-nowrap">
+                    {s.batchId || 'batch_1'}
                   </td>
                   <td className="py-3 px-3 text-xs font-semibold whitespace-nowrap">
                     {!s.active ? (
@@ -962,7 +1007,7 @@ export function AdminStudentsTab({
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-sm text-ink-muted">
+                  <td colSpan={10} className="py-12 text-center text-sm text-ink-muted">
                     {students.length === 0
                       ? 'No participants registered yet. Import the official Excel/CSV roster or add participants manually.'
                       : 'No participants match your current search or filters.'}
@@ -1067,6 +1112,17 @@ export function AdminStudentsTab({
                     onChange={(e) => setEditClassroom(e.target.value)}
                     className="mt-1 w-full rounded-lg border border-border-strong bg-[#070C18] px-3 py-2 text-sm text-ink focus:border-cyan"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-ink-secondary">Batch</label>
+                  <select
+                    value={editBatchId}
+                    onChange={(e) => setEditBatchId(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-border-strong bg-[#070C18] px-3 py-2 text-sm text-ink focus:border-cyan"
+                  >
+                    <option value="batch_1">Batch 1</option>
+                    <option value="batch_2">Batch 2</option>
+                  </select>
                 </div>
               </div>
 

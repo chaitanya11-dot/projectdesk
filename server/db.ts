@@ -75,6 +75,7 @@ export interface StoredParticipant {
   year: string;
   classroom: string;
   section: string;
+  batchId: string;
   active: boolean;
   pinHash: string | null;
   createdAt: string;
@@ -751,6 +752,7 @@ export class QuizDatabase {
       year: String(row.year || ''),
       classroom,
       section,
+      batchId: String(row.batch_id || 'batch_1'),
       active: Number(row.active) === 1,
       pinHash: typeof row.pin_hash === 'string' ? row.pin_hash : null,
       createdAt: String(row.created_at),
@@ -938,9 +940,9 @@ export class QuizDatabase {
     this.db
       .prepare(
         `INSERT INTO participants (
-          id, special_id, name, registration_number, receipt_number, branch, year, classroom, section,
+          id, special_id, name, registration_number, receipt_number, branch, year, classroom, section, batch_id,
           active, pin_hash, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         p.id,
@@ -952,6 +954,7 @@ export class QuizDatabase {
         p.year,
         p.classroom,
         p.section || p.classroom || p.branch,
+        p.batchId || 'batch_1',
         p.active ? 1 : 0,
         p.pinHash,
         p.createdAt,
@@ -964,7 +967,7 @@ export class QuizDatabase {
       .prepare(
         `UPDATE participants
          SET special_id = ?, name = ?, registration_number = ?, receipt_number = ?, branch = ?, year = ?,
-             classroom = ?, section = ?, active = ?, pin_hash = ?, updated_at = ?
+             classroom = ?, section = ?, batch_id = ?, active = ?, pin_hash = ?, updated_at = ?
          WHERE id = ?`
       )
       .run(
@@ -976,6 +979,7 @@ export class QuizDatabase {
         p.year,
         p.classroom,
         p.section || p.classroom || p.branch,
+        p.batchId || 'batch_1',
         p.active ? 1 : 0,
         p.pinHash,
         p.updatedAt,

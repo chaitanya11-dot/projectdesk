@@ -297,6 +297,7 @@ export interface StudentProfile {
   year: string;
   classroom: string;
   section: string;
+  batchId?: string;
   active: boolean;
   hasPin: boolean;
   createdAt: string;
@@ -328,6 +329,7 @@ export interface ImportPreviewRow {
   branch: string;
   year: string;
   classroom: string;
+  batchId?: string;
   hasPin: boolean;
 }
 

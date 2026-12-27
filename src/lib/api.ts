@@ -275,6 +275,7 @@ export const api = {
     branch?: string;
     year?: string;
     classroom?: string;
+    batchId?: string;
     pin?: string;
   }) =>
     request<{ student: StudentProfile }>('/api/admin/students', {
@@ -291,6 +292,7 @@ export const api = {
       branch?: string;
       year?: string;
       classroom?: string;
+      batchId?: string;
       active?: boolean;
       pin?: string;
       clearPin?: boolean;

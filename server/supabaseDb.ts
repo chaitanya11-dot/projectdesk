@@ -25,8 +25,8 @@ export interface StoredQuiz {
 
 export interface StoredParticipant {
   id: string; specialId: string; name: string; registrationNumber: string; receiptNumber: string;
-  branch: string; year: string; classroom: string; section: string; active: boolean;
-  pinHash: string | null; createdAt: string; updatedAt: string;
+  branch: string; year: string; classroom: string; section: string; batchId: string;
+  active: boolean; pinHash: string | null; createdAt: string; updatedAt: string;
 }
 
 export interface StoredAttempt {
@@ -153,7 +153,7 @@ export class SupabaseQuizDatabase {
       id: p.id, special_id: p.specialId.toUpperCase(), name: p.name,
       registration_number: p.registrationNumber, receipt_number: p.receiptNumber.toUpperCase(),
       branch: p.branch, year: p.year, classroom: p.classroom,
-      section: p.section || p.classroom || p.branch, active: p.active ? 1 : 0,
+      section: p.section || p.classroom || p.branch, batch_id: p.batchId || 'batch_1', active: p.active ? 1 : 0,
       pin_hash: p.pinHash, created_at: p.createdAt, updated_at: p.updatedAt,
     });
   }
@@ -163,7 +163,7 @@ export class SupabaseQuizDatabase {
       special_id: p.specialId.toUpperCase(), name: p.name,
       registration_number: p.registrationNumber, receipt_number: p.receiptNumber.toUpperCase(),
       branch: p.branch, year: p.year, classroom: p.classroom,
-      section: p.section || p.classroom || p.branch, active: p.active ? 1 : 0,
+      section: p.section || p.classroom || p.branch, batch_id: p.batchId || 'batch_1', active: p.active ? 1 : 0,
       pin_hash: p.pinHash, updated_at: p.updatedAt,
     }).eq('id', p.id);
   }
@@ -897,7 +897,7 @@ export class SupabaseQuizDatabase {
   private mapParticipant(row: Record<string, unknown>): StoredParticipant {
     const classroom = String(row.classroom || '');
     const section = String(row.section || classroom || '');
-    return { id: String(row.id), specialId: String(row.special_id), name: String(row.name), registrationNumber: String(row.registration_number || ''), receiptNumber: String(row.receipt_number || ''), branch: String(row.branch || ''), year: String(row.year || ''), classroom, section, active: parseBool(row.active), pinHash: typeof row.pin_hash === 'string' ? row.pin_hash : null, createdAt: String(row.created_at), updatedAt: String(row.updated_at) };
+    return { id: String(row.id), specialId: String(row.special_id), name: String(row.name), registrationNumber: String(row.registration_number || ''), receiptNumber: String(row.receipt_number || ''), branch: String(row.branch || ''), year: String(row.year || ''), classroom, section, batchId: String(row.batch_id || 'batch_1'), active: parseBool(row.active), pinHash: typeof row.pin_hash === 'string' ? row.pin_hash : null, createdAt: String(row.created_at), updatedAt: String(row.updated_at) };
   }
 
   private mapQuiz(row: Record<string, unknown>): StoredQuiz {

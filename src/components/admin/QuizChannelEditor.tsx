@@ -580,6 +580,23 @@ export function QuizChannelEditor({
     setManualIdsInput('');
   };
 
+  const assignBatchParticipants = (batchId: 'batch_1' | 'batch_2') => {
+    const batchParticipants = participants.filter(
+      (p) => p.active && p.batchId === batchId
+    );
+    const batchSpecialIds = batchParticipants.map((p) => p.specialId.toUpperCase());
+    setConfig((prev) => ({
+      ...prev,
+      eligibility: {
+        ...prev.eligibility,
+        mode: 'selected',
+        allowedSpecialIds: Array.from(
+          new Set([...prev.eligibility.allowedSpecialIds, ...batchSpecialIds])
+        ),
+      },
+    }));
+  };
+
   const handleSaveDraft = async () => {
     setError(null);
     setNotice(null);
@@ -1645,6 +1662,31 @@ export function QuizChannelEditor({
         {config.eligibility.mode === 'selected' && (
           <div className="space-y-4 rounded-xl border border-border-hairline bg-[#070C18] p-4">
             <div className="space-y-2">
+              <div className="rounded-lg border border-border-hairline bg-[#0B1120] p-3 mb-3">
+                <p className="text-xs font-semibold text-ink-secondary mb-2">Batch-based Assignment</p>
+                <p className="text-xs text-ink-muted mb-3">Quickly assign all registered participants from a competition batch to this quiz channel.</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => assignBatchParticipants('batch_1')}
+                    disabled={participantsLoading}
+                    className="flex-1 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors border-border-strong bg-[#070C18] text-ink-secondary hover:border-cyan/60"
+                  >
+                    Assign Batch 1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => assignBatchParticipants('batch_2')}
+                    disabled={participantsLoading}
+                    className="flex-1 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors border-border-strong bg-[#070C18] text-ink-secondary hover:border-cyan/60"
+                  >
+                    Assign Batch 2
+                  </button>
+                </div>
+                <p className="mt-2 text-[10px] text-ink-muted">
+                  Selecting a batch assigns all active participants from that batch as eligible for this quiz channel.
+                </p>
+              </div>
               <label
                 htmlFor="manual-special-ids"
                 className="block text-xs font-semibold text-ink-secondary"

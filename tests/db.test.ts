@@ -126,7 +126,7 @@ describe('backups', () => {
     const now = new Date().toISOString();
     db.insertParticipant({
       id: 'stu_1', specialId: 'BK-1', name: 'Backup Person', registrationNumber: '', receiptNumber: 'R1',
-      branch: '', year: '', classroom: '', section: '', active: true, pinHash: null, createdAt: now, updatedAt: now,
+      branch: '', year: '', classroom: '', section: '', batchId: 'batch_1', active: true, pinHash: null, createdAt: now, updatedAt: now,
     });
     fs.mkdirSync(path.join(dir, 'banks'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'banks', 'set_a.json'), JSON.stringify({ setId: 'set_a', questions: [] }));
@@ -161,7 +161,7 @@ describe('trash retention', () => {
     for (const id of ['old', 'recent']) {
       db.insertParticipant({
         id: `stu_${id}`, specialId: `TRASH-${id.toUpperCase()}`, name: id, registrationNumber: '', receiptNumber: 'R',
-        branch: '', year: '', classroom: '', section: '', active: true, pinHash: null, createdAt: now, updatedAt: now,
+        branch: '', year: '', classroom: '', section: '', batchId: 'batch_1', active: true, pinHash: null, createdAt: now, updatedAt: now,
       });
     }
     const oldItem = db.trashParticipant('stu_old', 'admin');

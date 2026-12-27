@@ -9,6 +9,7 @@ export interface ParsedParticipantInput {
   branch: string;
   year: string;
   classroom: string;
+  batchId: string;
   pin: string;
 }
 
@@ -38,6 +39,7 @@ export const TEMPLATE_HEADERS = [
   'Branch',
   'Year',
   'Classroom',
+  'Batch',
   'Access PIN',
 ] as const;
 
@@ -49,6 +51,7 @@ type FieldKey =
   | 'branch'
   | 'year'
   | 'classroom'
+  | 'batchId'
   | 'pin';
 
 const HEADER_ALIASES: Record<FieldKey, string[]> = {
@@ -104,6 +107,7 @@ const HEADER_ALIASES: Record<FieldKey, string[]> = {
     'venue',
   ],
   pin: ['accesspin', 'pin', 'optionalaccesspin', 'optionalpin', 'passcode', 'password'],
+  batchId: ['batch', 'batchid', 'batch_number', 'batchnumber', 'group'],
 };
 
 function normalizeHeader(value: string): string {
@@ -288,6 +292,7 @@ export function validateParticipantMatrix(
       branch: '',
       year: '',
       classroom: '',
+      batchId: 'batch_1',
       pin: '',
     };
 
@@ -302,6 +307,7 @@ export function validateParticipantMatrix(
     const branch = record.branch.slice(0, 60);
     const year = record.year.slice(0, 24);
     const classroom = record.classroom.slice(0, 50);
+    const batchId = (record.batchId || 'batch_1').trim().toLowerCase().replace(/\s+/g, '_').slice(0, 20) || 'batch_1';
     const pin = record.pin.trim();
 
     const errors: string[] = [];
@@ -356,6 +362,7 @@ export function validateParticipantMatrix(
       branch,
       year,
       classroom,
+      batchId,
       pin,
     });
   }
@@ -383,6 +390,7 @@ export async function buildTemplateXlsxBuffer(): Promise<Buffer> {
     { header: 'Branch', key: 'branch', width: 18 },
     { header: 'Year', key: 'year', width: 12 },
     { header: 'Classroom', key: 'classroom', width: 18 },
+    { header: 'Batch', key: 'batchId', width: 10 },
     { header: 'Access PIN', key: 'pin', width: 16 },
   ];
 
@@ -440,6 +448,11 @@ export async function buildTemplateXlsxBuffer(): Promise<Buffer> {
       col: 'Classroom',
       req: 'Optional',
       notes: 'Assigned examination room, lab, or section (up to 50 characters).',
+    },
+    {
+      col: 'Batch',
+      req: 'Recommended',
+      notes: 'Competition batch assignment, e.g. batch_1 or batch_2. Defaults to batch_1 if omitted. Used for batch-scoped quiz eligibility.',
     },
     {
       col: 'Access PIN',
