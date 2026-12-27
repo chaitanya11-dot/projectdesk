@@ -1460,7 +1460,7 @@ async function bootstrapServer() {
     res.json({ ok: true });
   });
 
-  app.get('/api/auth/me',  async (req, res) => {
+  app.get('/api/auth/me', requireAuth, async (req, res) => {
     if (req.auth!.role === 'admin') {
       res.json({
         role: 'admin',
