@@ -1,12 +1,12 @@
-# Render Blueprint for ProctorDesk
-# Deploys the backend (Express + SQLite) with a persistent disk for data storage.
-# Frontend assets are built and served by the same service.
+# Free-tier Render Blueprint for ProctorDesk.
+# Free instances use ephemeral storage; database and custom question-bank data can be lost on spin-down,
+# restart, or redeploy. Use this only for demos/testing, not production exams.
 
 services:
   - type: web
     name: proctordesk
     env: node
-    plan: standard  # Minimum: SQLite requires persistent disk (Standard+)
+    plan: free
     region: oregon  # Change to your preferred region
     buildCommand: "npm install && npm run build"
     startCommand: "npm start"
@@ -23,15 +23,13 @@ services:
       - key: DB_DRIVER
         value: sqlite
       - key: DB_PATH
-        value: /var/data/agentix.sqlite
+        value: /tmp/proctordesk/agentix.sqlite
       - key: QUESTION_BANKS_DIR
-        value: /var/data/question-banks
-      - key: BACKUP_DIR
-        value: /var/data/backups
+        value: /tmp/proctordesk/question-banks
       - key: SEED_BUNDLED_BANKS
         value: true
       - key: BACKUP_ENABLED
-        value: true
+        value: false
       - key: BACKUP_INTERVAL_HOURS
         value: 6
       - key: BACKUP_KEEP
@@ -53,9 +51,5 @@ services:
         # not rotate on every redeploy. Must be >= 10 characters.
       - key: ADMIN_LOGIN_ID
         value: ADMIN
-    disk:
-      name: proctordesk-data
-      mountPath: /var/data
-      sizeGB: 10
     # Render routes external traffic to PORT automatically.
     # The app listens on HOST=0.0.0.0 with PORT from env (Render sets it).
