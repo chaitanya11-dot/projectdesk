@@ -50,7 +50,7 @@ async function createAndStartQuiz(
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const quizId = created.body.quiz.id as string;
-  const started = await admin.post(`/api/admin/quizzes/${quizId}/start`);
+  const started = await admin.put(`/api/admin/quizzes/${quizId}/start`);
   assert.equal(started.status, 200, JSON.stringify(started.body));
   return quizId;
 }
