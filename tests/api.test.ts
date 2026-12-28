@@ -362,14 +362,21 @@ describe('complete exam lifecycle', () => {
 describe('admin dashboards (SQL aggregation, paging, search)', () => {
   it('pages and filters attempts on the server, and escapes LIKE wildcards in search', async () => {
     const quizId = await createAndStartQuiz('Paging Quiz');
+    const pctQuizId = await createAndStartQuiz('100% Quiz');
     for (let i = 1; i <= 7; i += 1) {
-      await addParticipant(`PG-${i}`, `PGR-${i}`, { name: i === 3 ? '100% Sure Person' : `Paging Person ${i}` });
+      await addParticipant(`PG-${i}`, `PGR-${i}`);
       const { client } = await studentLogin('192.168.9.9', `PG-${i}`, `PGR-${i}`);
       const start = await client.post(`/api/student/quizzes/${quizId}/start`, { acknowledgedInstructions: true });
       assert.equal(start.status, 201, JSON.stringify(start.body));
       if (i <= 5) {
         const sub = await client.post(`/api/student/attempts/${start.body.attempt.id}/submit`, { reason: 'manual' });
         assert.equal(sub.status, 200);
+      }
+      if (i === 3) {
+        const pctStart = await client.post(`/api/student/quizzes/${pctQuizId}/start`, { acknowledgedInstructions: true });
+        assert.equal(pctStart.status, 201, JSON.stringify(pctStart.body));
+        const pctSub = await client.post(`/api/student/attempts/${pctStart.body.attempt.id}/submit`, { reason: 'manual' });
+        assert.equal(pctSub.status, 200);
       }
     }
     const all = await admin.get(`/api/admin/attempts?quizId=${quizId}&limit=3&offset=0`);
@@ -386,10 +393,11 @@ describe('admin dashboards (SQL aggregation, paging, search)', () => {
     const done = await admin.get(`/api/admin/attempts?quizId=${quizId}&status=submitted`);
     assert.equal(done.body.total, 5);
 
-    const byName = await admin.get(`/api/admin/attempts?quizId=${quizId}&search=paging%20person%204`);
-    assert.equal(byName.body.total, 1);
+    const byId = await admin.get(`/api/admin/attempts?quizId=${quizId}&search=pg-4`);
+    assert.equal(byId.body.total, 1);
+    assert.equal(byId.body.attempts[0].specialId, 'PG-4');
     // A literal "%" must match only literal percent signs, never act as a wildcard.
-    const percent = await admin.get(`/api/admin/attempts?quizId=${quizId}&search=${encodeURIComponent('%')}`);
+    const percent = await admin.get(`/api/admin/attempts?search=${encodeURIComponent('%')}`);
     assert.equal(percent.body.total, 1);
     assert.equal(percent.body.attempts[0].specialId, 'PG-3');
     const underscore = await admin.get(`/api/admin/attempts?quizId=${quizId}&search=${encodeURIComponent('_')}`);

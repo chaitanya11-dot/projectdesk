@@ -219,12 +219,12 @@ describe('championship exam: auto selection, auto evaluation, winner and runners
     const again = (await admin.get(`/api/admin/quizzes/${quizId}/leaderboard`)).body.leaderboard as any[];
     assert.deepEqual(again.map((r) => r.attemptId), before.map((r) => r.attemptId));
 
-    // ...but renaming a participant shows up on the very next read.
+    // ...but updating a participant ID shows up on the very next read.
     const roster = (await admin.get('/api/admin/students')).body.students as any[];
     const target = roster.find((r) => r.specialId === takers[3].specialId);
-    assert.equal((await admin.put(`/api/admin/students/${target.id}`, { name: 'Renamed Contestant' })).status, 200);
+    assert.equal((await admin.put(`/api/admin/students/${target.id}`, { specialId: 'RENAMED-ID' })).status, 200);
     const renamed = (await admin.get(`/api/admin/quizzes/${quizId}/leaderboard`)).body.leaderboard as any[];
-    assert.equal(renamed.find((r) => r.specialId === takers[3].specialId).name, 'Renamed Contestant');
+    assert.ok(renamed.some((r) => r.specialId === 'RENAMED-ID' && r.studentId === target.id));
 
     // A brand-new perfect, fast finisher is ranked straight away, pushing everyone else down.
     const late = await signIn(99);

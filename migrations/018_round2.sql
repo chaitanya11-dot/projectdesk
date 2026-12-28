@@ -48,5 +48,7 @@ ALTER TABLE round2_qualification ENABLE ROW LEVEL SECURITY;
 ALTER TABLE round2_leaderboard ENABLE ROW LEVEL SECURITY;
 
 -- Deny all direct access (service role bypasses RLS; frontend has no DB access)
-CREATE POLICY IF NOT EXISTS deny_all_round2_qualification ON round2_qualification FOR ALL USING (false);
-CREATE POLICY IF NOT EXISTS deny_all_round2_leaderboard ON round2_leaderboard FOR ALL USING (false);
+DROP POLICY IF EXISTS deny_all_round2_qualification ON round2_qualification;
+CREATE POLICY deny_all_round2_qualification ON round2_qualification FOR ALL USING (false);
+DROP POLICY IF EXISTS deny_all_round2_leaderboard ON round2_leaderboard;
+CREATE POLICY deny_all_round2_leaderboard ON round2_leaderboard FOR ALL USING (false);

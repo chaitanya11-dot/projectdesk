@@ -117,8 +117,13 @@ ALTER TABLE tiebreaker_answers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tiebreaker_results ENABLE ROW LEVEL SECURITY;
 
 -- Deny all direct access (service role bypasses RLS; frontend has no DB access)
-CREATE POLICY IF NOT EXISTS deny_all_tiebreaker_reserve_questions ON tiebreaker_reserve_questions FOR ALL USING (false);
-CREATE POLICY IF NOT EXISTS deny_all_tiebreaker_sessions ON tiebreaker_sessions FOR ALL USING (false);
-CREATE POLICY IF NOT EXISTS deny_all_tiebreaker_participants ON tiebreaker_participants FOR ALL USING (false);
-CREATE POLICY IF NOT EXISTS deny_all_tiebreaker_answers ON tiebreaker_answers FOR ALL USING (false);
-CREATE POLICY IF NOT EXISTS deny_all_tiebreaker_results ON tiebreaker_results FOR ALL USING (false);
+DROP POLICY IF EXISTS deny_all_tiebreaker_reserve_questions ON tiebreaker_reserve_questions;
+CREATE POLICY deny_all_tiebreaker_reserve_questions ON tiebreaker_reserve_questions FOR ALL USING (false);
+DROP POLICY IF EXISTS deny_all_tiebreaker_sessions ON tiebreaker_sessions;
+CREATE POLICY deny_all_tiebreaker_sessions ON tiebreaker_sessions FOR ALL USING (false);
+DROP POLICY IF EXISTS deny_all_tiebreaker_participants ON tiebreaker_participants;
+CREATE POLICY deny_all_tiebreaker_participants ON tiebreaker_participants FOR ALL USING (false);
+DROP POLICY IF EXISTS deny_all_tiebreaker_answers ON tiebreaker_answers;
+CREATE POLICY deny_all_tiebreaker_answers ON tiebreaker_answers FOR ALL USING (false);
+DROP POLICY IF EXISTS deny_all_tiebreaker_results ON tiebreaker_results;
+CREATE POLICY deny_all_tiebreaker_results ON tiebreaker_results FOR ALL USING (false);
