@@ -10,7 +10,7 @@ services:
     region: oregon  # Change to your preferred region
     buildCommand: "npm install && npm run build"
     startCommand: "npm start"
-    healthcheckPath: /api/ready
+    healthCheckPath: /api/ready
     envVars:
       - key: NODE_ENV
         value: production
