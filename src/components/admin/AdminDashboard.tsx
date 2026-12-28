@@ -37,6 +37,7 @@ import { AdminQuizzesTab } from './AdminQuizzesTab';
 import { AdminStudentsTab } from './AdminStudentsTab';
 import { AdminSubmissionsTab } from './AdminSubmissionsTab';
 import { QuestionBankManager } from './QuestionBankManager';
+import { AdminRound2Tab } from './AdminRound2Tab';
 
 export type AdminSection =
   | 'overview'
@@ -47,7 +48,8 @@ export type AdminSection =
   | 'audit'
   | 'trash'
   | 'settings'
-  | 'question-banks';
+  | 'question-banks'
+  | 'round2';
 
 interface AdminDashboardProps {
   envManaged: boolean;
@@ -160,6 +162,7 @@ export function AdminDashboard({
     { id: 'trash', label: 'Trash', icon: Trash2 },
     { id: 'settings', label: 'Settings', icon: Settings },
     { id: 'question-banks', label: 'Question Banks', icon: FileText },
+    { id: 'round2', label: 'Round 2', icon: Trophy },
   ];
 
   return (
@@ -358,7 +361,7 @@ export function AdminDashboard({
                   ) : (
                     <div className="divide-y divide-border-hairline">
                       {overview.recentSubmissions.map((sub) => {
-                        const meta = formatAttemptStatus(sub.status);
+                        const meta = formatAttemptStatus(sub.status ?? 'in_progress');
                         return (
                           <div
                             key={sub.id}
@@ -545,6 +548,10 @@ export function AdminDashboard({
               onClose={() => setSection('overview')}
               onBankSaved={refreshAll}
             />
+          )}
+
+          {section === 'round2' && (
+            <AdminRound2Tab onClose={() => setSection('overview')} />
           )}
         </main>
       </div>

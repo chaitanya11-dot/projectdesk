@@ -240,19 +240,19 @@ export const api = {
     }),
   startQuizChannel: (quizId: string) =>
     request<{ quiz: AdminQuiz }>(`/api/admin/quizzes/${quizId}/start`, {
-      method: 'POST',
+      method: 'PUT',
     }),
   extendQuizDeadline: (
     quizId: string,
     payload: { deadlineDateIst: string; deadlineTimeIst: string; reason: string }
   ) =>
     request<{ quiz: AdminQuiz }>(`/api/admin/quizzes/${quizId}/extend-deadline`, {
-      method: 'POST',
+      method: 'PUT',
       body: JSON.stringify(payload),
     }),
   duplicateQuiz: (quizId: string) =>
     request<{ quiz: AdminQuiz }>(`/api/admin/quizzes/${quizId}/duplicate`, {
-      method: 'POST',
+      method: 'PUT',
     }),
   getAdminTrash: () => request<{ items: TrashItem[]; retentionDays: number }>('/api/admin/trash'),
   restoreTrashItem: (trashId: string) =>
@@ -269,7 +269,7 @@ export const api = {
     }>('/api/admin/students'),
   createStudent: (payload: {
     specialId: string;
-    name: string;
+    name?: string;
     receiptNumber?: string;
     registrationNumber?: string;
     branch?: string;
@@ -304,13 +304,13 @@ export const api = {
     }),
   releaseStudentSession: (studentId: string) =>
     request<{ ok: boolean }>(`/api/admin/students/${studentId}/release-session`, {
-      method: 'POST',
+      method: 'PUT',
     }),
   authorizeStudentRetake: (studentId: string, quizId: string, reason?: string) =>
     request<{ authorization: { id: string } }>(
       `/api/admin/students/${studentId}/authorize-retake`,
       {
-        method: 'POST',
+        method: 'PUT',
         body: JSON.stringify({ quizId, reason }),
       }
     ),
@@ -358,14 +358,15 @@ export const api = {
     }),
   releaseAttemptSession: (attemptId: string) =>
     request<{ ok: boolean }>(`/api/admin/attempts/${attemptId}/release-session`, {
-      method: 'POST',
+      method: 'PUT',
     }),
   deleteAttempt: (attemptId: string) =>
     request<{ ok: boolean }>(`/api/admin/attempts/${attemptId}`, { method: 'DELETE' }),
 
   getAdminLeaderboard: (quizId: string, limit?: number) =>
     request<AdminLeaderboardResponse>(
-      `/api/admin/quizzes/${quizId}/leaderboard${limit !== undefined ? `?limit=${limit}` : ''}`
+      `/api/admin/quizzes/${quizId}/leaderboard${limit !== undefined ? `?limit=${limit}` : ''}`,
+      { method: 'PUT' }
     ),
 
   changeAdminPassword: (currentPassword: string, newPassword: string) =>
@@ -594,6 +595,8 @@ export function formatAttemptStatus(status: AttemptStatus): {
       return { label: 'Time expired', tone: 'warning' };
     case 'flagged_submitted':
       return { label: 'Auto-submitted (violations)', tone: 'critical' };
+    default:
+      return { label: String(status), tone: 'neutral' };
   }
 }
 

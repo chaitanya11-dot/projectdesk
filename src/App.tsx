@@ -18,6 +18,8 @@ const ADMIN_SECTIONS: AdminSection[] = [
   'audit',
   'trash',
   'settings',
+  'question-banks',
+  'round2',
 ];
 
 function parseAdminSection(pathname: string): AdminSection {

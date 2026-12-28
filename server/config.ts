@@ -51,7 +51,7 @@ export const config = {
     const raw = process.env.COOKIE_SAMESITE?.trim().toLowerCase();
     if (raw === 'lax') return 'Lax';
     if (raw === 'none') return 'None';
-    return 'Strict';
+    return 'Lax';
   })(),
   /** "auto" sets Secure when the request arrived over HTTPS (supports plain-HTTP LAN deployments). */
   cookieSecure: ((): 'auto' | 'always' | 'never' => {

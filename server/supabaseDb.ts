@@ -115,7 +115,7 @@ export class SupabaseQuizDatabase {
 
   async listParticipants(): Promise<StoredParticipant[]> {
     const { data, error } = await this.sb.from('participants').select('*').order('special_id', { ascending: true });
-    if (error || !data) return [];
+    if (error || !data || !Array.isArray(data)) return [];
     return data.map((r) => this.mapParticipant(r));
   }
 
@@ -149,23 +149,29 @@ export class SupabaseQuizDatabase {
   }
 
   async insertParticipant(p: StoredParticipant): Promise<void> {
-    await this.sb.from('participants').insert({
+    const { error } = await this.sb.from('participants').insert({
       id: p.id, special_id: p.specialId.toUpperCase(), name: p.name,
       registration_number: p.registrationNumber, receipt_number: p.receiptNumber.toUpperCase(),
       branch: p.branch, year: p.year, classroom: p.classroom,
-      section: p.section || p.classroom || p.branch, batch_id: p.batchId || 'batch_1', active: p.active ? 1 : 0,
+      section: p.section || p.classroom || p.branch,
+      batch_id: p.batchId || 'batch_1',
+      active: p.active,
       pin_hash: p.pinHash, created_at: p.createdAt, updated_at: p.updatedAt,
     });
+    if (error) throw new Error(`insertParticipant failed: ${error.message}`);
   }
 
   async updateParticipant(p: StoredParticipant): Promise<void> {
-    await this.sb.from('participants').update({
+    const { error } = await this.sb.from('participants').update({
       special_id: p.specialId.toUpperCase(), name: p.name,
       registration_number: p.registrationNumber, receipt_number: p.receiptNumber.toUpperCase(),
       branch: p.branch, year: p.year, classroom: p.classroom,
-      section: p.section || p.classroom || p.branch, batch_id: p.batchId || 'batch_1', active: p.active ? 1 : 0,
+      section: p.section || p.classroom || p.branch,
+      batch_id: p.batchId || 'batch_1',
+      active: p.active,
       pin_hash: p.pinHash, updated_at: p.updatedAt,
     }).eq('id', p.id);
+    if (error) throw new Error(`updateParticipant failed: ${error.message}`);
   }
 
   async deleteParticipant(id: string): Promise<boolean> {
@@ -234,15 +240,29 @@ export class SupabaseQuizDatabase {
     return data.map((r) => this.mapAttempt(r));
   }
 
+  /** In-progress attempts whose own time limit OR whose quiz's global deadline has passed. */
+  async listExpiredInProgressAttempts(nowIso: string): Promise<StoredAttempt[]> {
+    const { data, error } = await this.sb.from('quiz_attempts').select('*', 'quiz_batches!inner(global_deadline_utc)').eq('status', 'in_progress').eq('is_superseded', false);
+    if (error || !data || !Array.isArray(data)) return [];
+    const nowMs = new Date(nowIso).getTime();
+    return data
+      .filter((r: any) => {
+        const expiresMs = new Date(r.expires_at).getTime();
+        const globalMs = r.quiz_batches?.global_deadline_utc ? new Date(r.quiz_batches.global_deadline_utc).getTime() : Infinity;
+        return nowMs >= Math.min(expiresMs, globalMs);
+      })
+      .map((r: any) => this.mapAttempt(r));
+  }
+
   async listAttemptsByStudent(studentId: string): Promise<StoredAttempt[]> {
     const { data, error } = await this.sb.from('quiz_attempts').select('*').eq('student_id', studentId).order('submitted_at', { ascending: false, nullsFirst: true });
-    if (error || !data) return [];
+    if (error || !data || !Array.isArray(data)) return [];
     return data.map((r) => this.mapAttempt(r));
   }
 
   async listAttemptsByQuiz(quizId: string): Promise<StoredAttempt[]> {
     const { data, error } = await this.sb.from('quiz_attempts').select('*').eq('quiz_batch_id', quizId).order('submitted_at', { ascending: false, nullsFirst: true });
-    if (error || !data) return [];
+    if (error || !data || !Array.isArray(data)) return [];
     return data.map((r) => this.mapAttempt(r));
   }
 
@@ -346,7 +366,7 @@ export class SupabaseQuizDatabase {
 
   async listUnusedRetakeQuizIdsForStudent(studentId: string): Promise<string[]> {
     const { data, error } = await this.sb.from('retake_authorizations').select('quiz_id').eq('student_id', studentId).is('used_at', null);
-    if (error || !data) return [];
+    if (error || !data || !Array.isArray(data)) return [];
     return [...new Set(data.map((r) => r.quiz_id))];
   }
 
@@ -382,10 +402,11 @@ export class SupabaseQuizDatabase {
 
   async insertSession(session: PersistedSession): Promise<void> {
     await this.pruneExpiredSessions();
-    await this.sb.from('sessions').insert({
+    const { error } = await this.sb.from('sessions').insert({
       token_hash: session.tokenHash, role: session.role, student_id: session.studentId ?? null,
       created_at: session.createdAt, last_seen_at: session.lastSeenAt, expires_at: session.expiresAt,
     });
+    if (error) throw new Error(`insertSession failed: ${error.message}`);
   }
 
   async findSession(tokenHash: string): Promise<PersistedSession | null> {
@@ -725,7 +746,7 @@ export class SupabaseQuizDatabase {
   async listAttemptsWithRecentViolations(finishedLimit: number): Promise<StoredAttempt[]> {
     const { data: live } = await this.sb.from('quiz_attempts').select('*').eq('status', 'in_progress').gt('violation_count', 0);
     const { data: done } = await this.sb.from('quiz_attempts').select('*').neq('status', 'in_progress').filter('violation_count', 'gt', 0).order('submitted_at', { ascending: false }).limit(Math.max(1, Math.floor(finishedLimit)));
-    const all: Array<Record<string, unknown>> = [...(live.data || []), ...(done.data || [])];
+    const all: Array<Record<string, unknown>> = [...(live || []), ...(done || [])];
     return all.map((r) => this.mapAttempt(r));
   }
 
@@ -800,7 +821,7 @@ export class SupabaseQuizDatabase {
 
   async listParticipantsByBatch(batchId: 'batch_1' | 'batch_2'): Promise<{ participants: any[]; batchId: string }> {
     const { data: assignments, error } = await this.sb.from('participant_batches').select('participant_id').eq('batch_id', batchId);
-    if (error || !data) return { participants: [], batchId };
+    if (error || !assignments) return { participants: [], batchId };
     const participantIds = assignments.map((a) => a.participant_id);
     const { data: participants, error: pError } = await this.sb.from('participants').select('*').in('id', participantIds);
     if (pError || !participants) return { participants: [], batchId };
@@ -931,7 +952,7 @@ export class SupabaseQuizDatabase {
   }
 
   private mapSession(row: Record<string, unknown>): PersistedSession {
-    return { tokenHash: String(row.token_hash), role: row.role === 'admin' ? 'admin' : 'student', studentId: typeof row.student_id === 'string' ? row.studentId : null, createdAt: Number(row.created_at), lastSeenAt: Number(row.last_seen_at), expiresAt: Number(row.expires_at) };
+    return { tokenHash: String(row.token_hash), role: row.role === 'admin' ? 'admin' : 'student', studentId: typeof row.student_id === 'string' ? row.student_id : null, createdAt: Number(row.created_at), lastSeenAt: Number(row.last_seen_at), expiresAt: Number(row.expires_at) };
   }
   async assignParticipantToBatch(payload: { participantId: string; batchId: 'batch_1' | 'batch_2' }): Promise<{ assignment: any }> {
     const { data, error } = await this.sb.from('participant_batches').upsert({ id: makeId('batch_assign'), participant_id: payload.participantId, batch_id: payload.batchId, assigned_at: new Date().toISOString(), assigned_by: 'admin' }, { onConflict: 'participant_id' }).select().maybeSingle();
@@ -947,7 +968,7 @@ export class SupabaseQuizDatabase {
 
   async listParticipantsByBatch(batchId: 'batch_1' | 'batch_2'): Promise<{ participants: any[]; batchId: string }> {
     const { data: assignments, error } = await this.sb.from('participant_batches').select('participant_id').eq('batch_id', batchId);
-    if (error || !data) return { participants: [], batchId };
+    if (error || !assignments) return { participants: [], batchId };
     const participantIds = assignments.map((a) => a.participant_id);
     const { data: participants, error: pError } = await this.sb.from('participants').select('*').in('id', participantIds);
     if (pError || !participants) return { participants: [], batchId };

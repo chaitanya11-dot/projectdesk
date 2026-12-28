@@ -228,8 +228,11 @@ export class QuizDatabase {
     }
     this.db.exec(`
       PRAGMA foreign_keys = ON;
-      PRAGMA busy_timeout = 5000;
+      PRAGMA busy_timeout = 30000;
       PRAGMA synchronous = NORMAL;
+      PRAGMA cache_size = -64000;
+      PRAGMA temp_store = MEMORY;
+      PRAGMA mmap_size = 268435456;
 
       CREATE TABLE IF NOT EXISTS app_meta (
         key TEXT PRIMARY KEY,
