@@ -1,0 +1,61 @@
+# Render Blueprint for ProctorDesk
+# Deploys the backend (Express + SQLite) with a persistent disk for data storage.
+# Frontend assets are built and served by the same service.
+
+services:
+  - type: web
+    name: proctordesk
+    env: node
+    plan: standard  # Minimum: SQLite requires persistent disk (Standard+)
+    region: oregon  # Change to your preferred region
+    buildCommand: "npm install && npm run build"
+    startCommand: "npm start"
+    healthcheckPath: /api/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3000
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: 1
+      - key: DB_DRIVER
+        value: sqlite
+      - key: DB_PATH
+        value: /var/data/agentix.sqlite
+      - key: QUESTION_BANKS_DIR
+        value: /var/data/question-banks
+      - key: BACKUP_DIR
+        value: /var/data/backups
+      - key: SEED_BUNDLED_BANKS
+        value: true
+      - key: BACKUP_ENABLED
+        value: true
+      - key: BACKUP_INTERVAL_HOURS
+        value: 6
+      - key: BACKUP_KEEP
+        value: 28
+      - key: TRASH_RETENTION_DAYS
+        value: 30
+      - key: COOKIE_SECURE
+        value: always
+      - key: COOKIE_SAMESITE
+        value: Strict
+      - key: ALLOW_EMBEDDING
+        value: false
+      - key: LOG_LEVEL
+        value: info
+      - key: ADMIN_PASSCODE
+        generateValue: true
+        # IMPORTANT: After first deploy, copy the generated value and set it
+        # as a fixed environment variable in the Render dashboard so it does
+        # not rotate on every redeploy. Must be >= 10 characters.
+      - key: ADMIN_LOGIN_ID
+        value: ADMIN
+    disk:
+      name: proctordesk-data
+      mountPath: /var/data
+      sizeGB: 10
+    # Render routes external traffic to PORT automatically.
+    # The app listens on HOST=0.0.0.0 with PORT from env (Render sets it).
