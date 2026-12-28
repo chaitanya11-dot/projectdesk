@@ -47,7 +47,7 @@ before(async () => {
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   quizId = created.body.quiz.id;
-  const started = await admin.post(`/api/admin/quizzes/${quizId}/start`);
+  const started = await admin.put(`/api/admin/quizzes/${quizId}/start`);
   assert.equal(started.status, 200, JSON.stringify(started.body));
 });
 
@@ -274,7 +274,7 @@ describe('championship exam: auto selection, auto evaluation, winner and runners
       },
     });
     assert.equal(created.status, 201, JSON.stringify(created.body));
-    const start = await admin.post(`/api/admin/quizzes/${created.body.quiz.id}/start`);
+    const start = await admin.put(`/api/admin/quizzes/${created.body.quiz.id}/start`);
     assert.equal(start.status, 400);
     assert.match(start.body.error, /Insufficient Very Hard questions/);
   });

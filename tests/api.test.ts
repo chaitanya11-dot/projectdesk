@@ -593,8 +593,10 @@ describe('audit trail', () => {
 describe('production configuration guard', () => {
   function runProd(env: Record<string, string | undefined>): Promise<{ code: number | null; out: string }> {
     return new Promise((resolve) => {
-      const merged: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production', PORT: '0', DB_PATH: ':memory:', NODE_NO_WARNINGS: '1', ...env };
-      for (const [k, v] of Object.entries(env)) if (v === undefined) delete merged[k];
+      const merged: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production', PORT: '0', DB_PATH: ':memory:', DB_DRIVER: 'sqlite', NODE_NO_WARNINGS: '1', ...env };
+      // Use empty string instead of delete so dotenv.config() in the child process does not
+      // re-populate the value from the committed .env file (dotenv never overrides existing vars).
+      for (const [k, v] of Object.entries(env)) if (v === undefined) merged[k] = '';
       const proc = spawn(process.execPath, ['server.ts'], { cwd: path.resolve(import.meta.dirname, '..'), env: merged });
       let out = '';
       proc.stdout.on('data', (d) => (out += d));

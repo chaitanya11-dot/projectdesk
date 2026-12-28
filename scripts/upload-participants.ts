@@ -176,9 +176,6 @@ async function parseCsvFile(): Promise<{ rows: ParsedRow[]; errors: Array<{ row:
     else if (specialId === 'ADMIN') reasons.push('This Participant ID is reserved for system administration.');
     else if (seenInFile.has(specialId)) reasons.push('Duplicate Participant ID in file.');
 
-    if (!name) reasons.push('Participant Name is required.');
-    else if (name.length < 2) reasons.push('Participant Name must be at least 2 characters.');
-
     if (reasons.length > 0) {
       errors.push({ row: rowNumber, specialId, name, reasons });
       continue;
