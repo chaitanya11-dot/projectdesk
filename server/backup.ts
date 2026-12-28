@@ -31,21 +31,28 @@ export function createBackup(db: BackupDatabase, dir: string): string {
     // SQLite path
     db.backupTo(path.join(target, 'agentix.sqlite'));
   } else {
-    // Supabase/PostgreSQL path: use pg_dump if available
-    const dbUrl = process.env.SUPABASE_URL || '';
+    // Supabase/PostgreSQL path: requires a direct Postgres connection string (not the REST API URL).
+    const dbUrl = (process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || '').trim();
     const dumpPath = path.join(target, 'agentix.sql');
-    try {
-      execFileSync('pg_dump', [dbUrl, '-f', dumpPath], {
-        env: { ...process.env, PGPASSWORD: process.env.SUPABASE_SERVICE_ROLE_KEY || '' },
-        stdio: 'pipe',
-      });
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      log.warn('pg_dump unavailable, writing backup metadata only', { error: errMsg });
+    if (dbUrl && /^postgres(ql)?:\/\//i.test(dbUrl)) {
+      try {
+        execFileSync('pg_dump', [dbUrl, '-f', dumpPath], { stdio: 'pipe' });
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        log.warn('pg_dump failed, writing backup metadata only', { error: errMsg });
+        const meta = {
+          backedUpAt: new Date().toISOString(),
+          source: 'supabase',
+          note: 'pg_dump failed; use Supabase platform backups or check DATABASE_URL.',
+        };
+        fs.writeFileSync(dumpPath, JSON.stringify(meta, null, 2), 'utf8');
+      }
+    } else {
+      log.warn('DATABASE_URL / SUPABASE_DB_URL not set; writing Supabase backup metadata only');
       const meta = {
         backedUpAt: new Date().toISOString(),
         source: 'supabase',
-        note: 'Use Supabase platform backups or pg_dump for full database backups.',
+        note: 'Set DATABASE_URL (postgresql://...) for pg_dump or rely on Supabase platform backups.',
       };
       fs.writeFileSync(dumpPath, JSON.stringify(meta, null, 2), 'utf8');
     }

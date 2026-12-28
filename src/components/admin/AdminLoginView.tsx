@@ -152,7 +152,7 @@ export function AdminLoginView({ onSuccess, accessNotice }: AdminLoginViewProps)
                       autoComplete={adminStatus?.needsSetup ? 'new-password' : 'current-password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder={adminStatus?.needsSetup ? 'Minimum 6 characters' : 'Enter password'}
+                      placeholder={adminStatus?.needsSetup ? 'Minimum 10 characters' : 'Enter password'}
                       className="w-full rounded-lg border border-border-strong bg-[#070C18] pl-10 pr-4 py-3 text-sm text-ink placeholder:text-ink-muted/70 focus:border-cyan focus:bg-[#091022]"
                     />
                   </div>

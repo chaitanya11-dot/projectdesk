@@ -317,7 +317,7 @@ describe('complete exam lifecycle', () => {
     const second = await studentLogin('192.168.1.61', 'LOCK-1', 'LK-1');
     assert.equal(second.res.status, 409);
 
-    const release = await admin.post(`/api/admin/students/${studentId}/release-session`);
+    const release = await admin.put(`/api/admin/students/${studentId}/release-session`);
     assert.equal(release.status, 200);
     const third = await studentLogin('192.168.1.61', 'LOCK-1', 'LK-1');
     assert.equal(third.res.status, 200);

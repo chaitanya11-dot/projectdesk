@@ -365,8 +365,7 @@ export const api = {
 
   getAdminLeaderboard: (quizId: string, limit?: number) =>
     request<AdminLeaderboardResponse>(
-      `/api/admin/quizzes/${quizId}/leaderboard${limit !== undefined ? `?limit=${limit}` : ''}`,
-      { method: 'PUT' }
+      `/api/admin/quizzes/${quizId}/leaderboard${limit !== undefined ? `?limit=${limit}` : ''}`
     ),
 
   changeAdminPassword: (currentPassword: string, newPassword: string) =>

@@ -175,7 +175,7 @@ export class SupabaseQuizDatabase {
   }
 
   async deleteParticipant(id: string): Promise<boolean> {
-    const result = await this.sb.from('participants').delete().eq('id', id);
+    const result = await this.sb.from('participants').delete({ count: 'exact' }).eq('id', id);
     return !result.error && (result.count ?? 0) > 0;
   }
 
@@ -224,7 +224,7 @@ export class SupabaseQuizDatabase {
   }
 
   async deleteQuiz(id: string): Promise<boolean> {
-    const result = await this.sb.from('quiz_batches').delete().eq('id', id);
+    const result = await this.sb.from('quiz_batches').delete({ count: 'exact' }).eq('id', id);
     return !result.error && (result.count ?? 0) > 0;
   }
 
@@ -242,7 +242,11 @@ export class SupabaseQuizDatabase {
 
   /** In-progress attempts whose own time limit OR whose quiz's global deadline has passed. */
   async listExpiredInProgressAttempts(nowIso: string): Promise<StoredAttempt[]> {
-    const { data, error } = await this.sb.from('quiz_attempts').select('*', 'quiz_batches!inner(global_deadline_utc)').eq('status', 'in_progress').eq('is_superseded', false);
+    const { data, error } = await this.sb
+      .from('quiz_attempts')
+      .select('*, quiz_batches!inner(global_deadline_utc)')
+      .eq('status', 'in_progress')
+      .eq('is_superseded', false);
     if (error || !data || !Array.isArray(data)) return [];
     const nowMs = new Date(nowIso).getTime();
     return data
@@ -325,7 +329,10 @@ export class SupabaseQuizDatabase {
   }
 
   async releaseAttemptSessionLock(attemptId: string): Promise<boolean> {
-    const result = await this.sb.from('quiz_attempts').update({ active_session_hash: null }).eq('id', attemptId);
+    const result = await this.sb
+      .from('quiz_attempts')
+      .update({ active_session_hash: null }, { count: 'exact' })
+      .eq('id', attemptId);
     return !result.error && (result.count ?? 0) > 0;
   }
 
@@ -335,7 +342,7 @@ export class SupabaseQuizDatabase {
   }
 
   async deleteAttempt(id: string): Promise<boolean> {
-    const result = await this.sb.from('quiz_attempts').delete().eq('id', id);
+    const result = await this.sb.from('quiz_attempts').delete({ count: 'exact' }).eq('id', id);
     return !result.error && (result.count ?? 0) > 0;
   }
 
@@ -360,7 +367,12 @@ export class SupabaseQuizDatabase {
   }
 
   async consumeRetakeAuthorization(studentId: string, quizId: string): Promise<boolean> {
-    const result = await this.sb.from('retake_authorizations').update({ used_at: new Date().toISOString() }).eq('student_id', studentId).eq('quiz_id', quizId).is('used_at', null);
+    const result = await this.sb
+      .from('retake_authorizations')
+      .update({ used_at: new Date().toISOString() }, { count: 'exact' })
+      .eq('student_id', studentId)
+      .eq('quiz_id', quizId)
+      .is('used_at', null);
     return !result.error && (result.count ?? 0) > 0;
   }
 
@@ -580,7 +592,7 @@ export class SupabaseQuizDatabase {
 
   async deleteQuestionBank(bankId: string): Promise<boolean> {
     await this.sb.from('questions').delete().eq('bank_id', bankId);
-    const result = await this.sb.from('question_banks').delete().eq('id', bankId);
+    const result = await this.sb.from('question_banks').delete({ count: 'exact' }).eq('id', bankId);
     return !result.error && (result.count ?? 0) > 0;
   }
 
@@ -717,13 +729,13 @@ export class SupabaseQuizDatabase {
   }
 
   async purgeTrashItem(id: string): Promise<boolean> {
-    const result = await this.sb.from('trash').delete().eq('id', id);
+    const result = await this.sb.from('trash').delete({ count: 'exact' }).eq('id', id);
     return !result.error && (result.count ?? 0) > 0;
   }
 
   async purgeExpiredTrash(retentionDays: number): Promise<number> {
     const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
-    const result = await this.sb.from('trash').delete().lt('deleted_at', cutoff);
+    const result = await this.sb.from('trash').delete({ count: 'exact' }).lt('deleted_at', cutoff);
     return result.count ?? 0;
   }
 
@@ -889,8 +901,20 @@ export class SupabaseQuizDatabase {
   }
 
   async queryAttempts(filter: { quizId?: string; status?: string; search?: string }, limit: number, offset: number): Promise<{ rows: StoredAttempt[]; total: number }> {
+    const safeSearch = (filter.search || '').trim();
+    let matchingStudentIds: string[] | null = null;
+    if (safeSearch) {
+      const escaped = safeSearch.replace(/[%_\\]/g, '\\$&');
+      const { data: matched } = await this.sb
+        .from('participants')
+        .select('id')
+        .or(`special_id.ilike.%${escaped}%,name.ilike.%${escaped}%`);
+      matchingStudentIds = (matched || []).map((r) => String(r.id));
+      if (matchingStudentIds.length === 0) return { rows: [], total: 0 };
+    }
     let q = this.sb.from('quiz_attempts').select('*', { count: 'exact' });
     if (filter.quizId && filter.quizId !== 'all') q = q.eq('quiz_batch_id', filter.quizId);
+    if (matchingStudentIds) q = q.in('student_id', matchingStudentIds);
     if (filter.status && filter.status !== 'all') {
       if (filter.status === 'flagged') q = q.or('status.eq.flagged_submitted,violation_count.gt.0');
       else q = q.eq('status', filter.status);
@@ -953,51 +977,6 @@ export class SupabaseQuizDatabase {
 
   private mapSession(row: Record<string, unknown>): PersistedSession {
     return { tokenHash: String(row.token_hash), role: row.role === 'admin' ? 'admin' : 'student', studentId: typeof row.student_id === 'string' ? row.student_id : null, createdAt: Number(row.created_at), lastSeenAt: Number(row.last_seen_at), expiresAt: Number(row.expires_at) };
-  }
-  async assignParticipantToBatch(payload: { participantId: string; batchId: 'batch_1' | 'batch_2' }): Promise<{ assignment: any }> {
-    const { data, error } = await this.sb.from('participant_batches').upsert({ id: makeId('batch_assign'), participant_id: payload.participantId, batch_id: payload.batchId, assigned_at: new Date().toISOString(), assigned_by: 'admin' }, { onConflict: 'participant_id' }).select().maybeSingle();
-    if (error || !data) throw new Error(error?.message || 'Failed to assign batch.');
-    return { assignment: data };
-  }
-
-  async getParticipantBatch(participantId: string): Promise<{ assignment: any | null }> {
-    const { data, error } = await this.sb.from('participant_batches').select('*').eq('participant_id', participantId).maybeSingle();
-    if (error || !data) return { assignment: null };
-    return { assignment: data };
-  }
-
-  async listParticipantsByBatch(batchId: 'batch_1' | 'batch_2'): Promise<{ participants: any[]; batchId: string }> {
-    const { data: assignments, error } = await this.sb.from('participant_batches').select('participant_id').eq('batch_id', batchId);
-    if (error || !assignments) return { participants: [], batchId };
-    const participantIds = assignments.map((a) => a.participant_id);
-    const { data: participants, error: pError } = await this.sb.from('participants').select('*').in('id', participantIds);
-    if (pError || !participants) return { participants: [], batchId };
-    return { participants, batchId };
-  }
-
-  async saveAttemptQuestions(payload: { attemptId: string; questions: Array<{ questionId: string; position: number; sourceFile: string | null; optionOrder: number[]; }> }): Promise<void> {
-    const rows = payload.questions.map((q) => ({ id: makeId('attempt_q'), attempt_id: payload.attemptId, question_id: q.questionId, position: q.position, source_file: q.sourceFile, option_order: q.optionOrder, created_at: new Date().toISOString() }));
-    const { error } = await this.sb.from('attempt_questions').insert(rows);
-    if (error) throw new Error(error.message || 'Failed to save attempt questions.');
-  }
-
-  async getAttemptQuestions(attemptId: string): Promise<any[]> {
-    const { data, error } = await this.sb.from('attempt_questions').select('*, questions(*)').eq('attempt_id', attemptId).order('position', { ascending: true });
-    if (error || !data) return [];
-    return data.map((r: any) => ({ id: r.id, attemptId: r.attempt_id, questionId: r.question_id, position: r.position, sourceFile: r.source_file, optionOrder: r.option_order, question: r.questions ? { id: r.questions.id, prompt: r.questions.prompt, options: r.questions.options, correctOptionIndex: r.questions.correct_option_index, points: r.questions.points, difficulty: r.questions.difficulty } : null }));
-  }
-
-  async getRound1Qualification(): Promise<{ roundId: string; roundName: string; totalParticipants: number; totalQualified: number; qualificationThreshold: number; results: any[] }> {
-    const { data: rounds } = await this.sb.from('competition_rounds').select('*').eq('name', 'Round 1').limit(1);
-    if (!rounds || rounds.length === 0) return { roundId: '', roundName: 'Round 1', totalParticipants: 0, totalQualified: 0, qualificationThreshold: 0, results: [] };
-    const round = rounds[0];
-    const { data: results } = await this.sb.from('qualification_results').select(`*, participants(special_id, name), quiz_batches(id, title)`).eq('round_id', round.id).order('rank', { ascending: true });
-    if (!results || results.length === 0) return { roundId: round.id, roundName: round.name, totalParticipants: 0, totalQualified: 0, qualificationThreshold: 0, results: [] };
-    const totalParticipants = results.length;
-    const qualified = results.filter((r) => r.qualified);
-    const totalQualified = qualified.length;
-    const qualificationThreshold = qualified.length > 0 ? Math.min(...qualified.map((r) => r.score)) : 0;
-    return { roundId: round.id, roundName: round.name, totalParticipants, totalQualified, qualificationThreshold, results: results.map((r: any) => ({ id: r.id, roundId: r.round_id, studentId: r.student_id, studentSpecialId: r.participants?.special_id || '', studentName: r.participants?.name || 'Unknown', batchId: r.participant_batches?.batch_id || 'batch_1', quizBatchId: r.quiz_batch_id, attemptId: r.attempt_id, score: r.score, totalPoints: r.total_points, accuracy: r.accuracy, rank: r.rank, qualified: r.qualified, createdAt: r.created_at })) };
   }
 
   // ------------------------------------------------------------------

@@ -214,10 +214,7 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
 }
 
 function isHttpsRequest(req: express.Request): boolean {
-  // In "auto" Secure mode we only mark the cookie Secure when the direct connection is TLS.
-  // We deliberately ignore x-forwarded-proto here because a misconfigured proxy can mark the
-  // cookie Secure while the browser is on plain HTTP, causing the browser to never send it back
-  // and producing 401s on every authenticated request.
+  // When trust proxy is enabled, Express populates req.secure using X-Forwarded-Proto.
   return req.secure;
 }
 
@@ -500,7 +497,7 @@ async function finalizeAllExpiredAttempts(): Promise<void> {
   const quizzesById = new Map((await database.listQuizzes()).map((q) => [q.id, q]));
   for (const att of expired) {
     const q = quizzesById.get(att.quizId);
-    if (q) finalizeIfExpired(att, q);
+    if (q) await finalizeIfExpired(att, q);
   }
 }
 
@@ -540,7 +537,7 @@ const leaderboardCache = new Map<
  * screens poll it every few seconds, so reuse the result until a cheap SQL fingerprint says it is stale.
  */
 async function getLeaderboardCached(quizId: string) {
-  finalizeAllExpiredAttempts();
+  await finalizeAllExpiredAttempts();
   const fingerprint = await database.getLeaderboardFingerprint(quizId);
   const hit = leaderboardCache.get(quizId);
   if (hit && hit.fingerprint === fingerprint && Date.now() - hit.builtAt < LEADERBOARD_CACHE_MAX_AGE_MS) {
@@ -562,7 +559,7 @@ async function buildLeaderboard(quizId: string) {
 
   const quizAttempts = await database.listAttemptsByQuiz(quizId);
   for (const att of quizAttempts) {
-    if (att.status === 'in_progress') finalizeIfExpired(att, quiz);
+    if (att.status === 'in_progress') await finalizeIfExpired(att, quiz);
   }
 
   const participantsById = new Map((await database.listParticipants()).map((s) => [s.id, s]));
@@ -579,7 +576,10 @@ async function buildLeaderboard(quizId: string) {
     } else if (
       att.score > prev.score ||
       (att.score === prev.score && att.elapsedSeconds < prev.elapsedSeconds) ||
-      (att.score === prev.score && att.elapsedSeconds === prev.elapsedSeconds && att.violations.length < prev.violations.length)
+      (att.score === prev.score &&
+        att.elapsedSeconds === prev.elapsedSeconds &&
+        Math.max(att.violationCount ?? 0, att.violations.length) <
+          Math.max(prev.violationCount ?? 0, prev.violations.length))
     ) {
       bestByStudent.set(att.studentId, att);
     }
@@ -588,7 +588,9 @@ async function buildLeaderboard(quizId: string) {
   const sorted = Array.from(bestByStudent.values()).sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     if (a.elapsedSeconds !== b.elapsedSeconds) return a.elapsedSeconds - b.elapsedSeconds;
-    if (a.violations.length !== b.violations.length) return a.violations.length - b.violations.length;
+    const aVio = Math.max(a.violationCount ?? 0, a.violations.length);
+    const bVio = Math.max(b.violationCount ?? 0, b.violations.length);
+    if (aVio !== bVio) return aVio - bVio;
     return (a.submittedAt || '').localeCompare(b.submittedAt || '');
   });
 
@@ -600,7 +602,11 @@ async function buildLeaderboard(quizId: string) {
       const prev = sorted[idx - 1];
       if (prev.score !== att.score) decidedBy = 'score';
       else if (prev.elapsedSeconds !== att.elapsedSeconds) decidedBy = 'time';
-      else if (prev.violations.length !== att.violations.length) decidedBy = 'violations';
+      else if (
+        Math.max(prev.violationCount ?? 0, prev.violations.length) !==
+        Math.max(att.violationCount ?? 0, att.violations.length)
+      )
+        decidedBy = 'violations';
       else decidedBy = 'submission_order';
     }
     const next = sorted[idx + 1];
@@ -996,13 +1002,14 @@ async function requireAuth(req: express.Request, res: express.Response, next: ex
     // --- Session cache: check memory cache before hitting database ---
     const cached = sessionCache.get(tokenHash);
     const now = Date.now();
+    let record: PersistedSession | null;
     if (cached && cached.expiresAt > now) {
-      const record = cached.record;
+      record = cached.record;
       req.auth = { role: record.role, studentId: record.studentId ?? undefined, expiresAt: record.expiresAt };
       req.sessionTokenHash = tokenHash;
       req.authSource = extracted.source;
     } else {
-      const record = await database.findSession(tokenHash);
+      record = await database.findSession(tokenHash);
       if (!record) {
         log.warn('auth: session token not found in database', { path: req.path, source: extracted.source, ip: clientIp(req) });
         clearSessionCookie(req, res);
@@ -1055,21 +1062,29 @@ async function requireAuth(req: express.Request, res: express.Response, next: ex
 }
 
 async function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
-  await requireAuth(req, res, async () => {
+  await requireAuth(req, res, async (err?: unknown) => {
+    if (err) {
+      next(err);
+      return;
+    }
     try {
       if (!req.auth || req.auth.role !== 'admin') {
         res.status(403).json({ error: 'Administrator authorization required.' });
         return;
       }
       next();
-    } catch (err) {
-      next(err);
+    } catch (innerErr) {
+      next(innerErr);
     }
   });
 }
 
 async function requireStudent(req: express.Request, res: express.Response, next: express.NextFunction) {
-  await requireAuth(req, res, async () => {
+  await requireAuth(req, res, async (err?: unknown) => {
+    if (err) {
+      next(err);
+      return;
+    }
     if (!req.auth || req.auth.role !== 'student' || !req.auth.studentId) {
       log.warn('requireStudent: rejected (not a student session)', {
         path: req.path,
@@ -1183,8 +1198,8 @@ async function performStudentLogin(
   const activeAttempt = await database.getAnyInProgressAttemptForStudent(student.id);
   if (activeAttempt) {
     const quiz = await database.getQuizById(activeAttempt.quizId);
-    const expired = quiz ? finalizeIfExpired(activeAttempt, quiz) : false;
-    if (!expired && isAttemptLockedByOtherSession(activeAttempt, currentHash)) {
+    const expired = quiz ? await finalizeIfExpired(activeAttempt, quiz) : false;
+    if (!expired && (await isAttemptLockedByOtherSession(activeAttempt, currentHash))) {
       res.status(409).json({
         error:
           'This Participant ID already has an active examination session on another browser or device. Please close the other window or ask an administrator to release the session.',
@@ -1228,7 +1243,7 @@ async function performStudentLogin(
   setSessionCookie(req, res, rawToken);
   res.json({
     role: 'student',
-    student: serializeParticipant(student, false),
+    student: await serializeParticipant(student, false),
   });
 }
 
@@ -1265,7 +1280,7 @@ async function performAdminLogin(
     log.warn('admin login failed: invalid password', { ip: clientIp(req) });
     loginLimiter.fail(ipKey, ADMIN_FAIL_WINDOW_MS);
     loginLimiter.fail(globalKey, ADMIN_FAIL_WINDOW_MS);
-    audit('ADMIN_LOGIN_FAILED', { reason: 'Incorrect administrator password.', metadata: { ip } });
+    await audit('ADMIN_LOGIN_FAILED', { reason: 'Incorrect administrator password.', metadata: { ip } });
     res.status(401).json(failureBody);
     return;
   }
@@ -1278,7 +1293,7 @@ async function performAdminLogin(
   }
   const { rawToken } = await createPersistentSession({ role: 'admin' });
   setSessionCookie(req, res, rawToken);
-  audit('ADMIN_LOGIN', { reason: 'Administrator signed in.', metadata: { ip } });
+  await audit('ADMIN_LOGIN', { reason: 'Administrator signed in.', metadata: { ip } });
   res.json({ role: 'admin', envManaged: envPasscode.length > 0 });
 }
 
@@ -1404,12 +1419,12 @@ async function bootstrapServer() {
 
   // Body parsing. Admin routes authenticate FIRST and only then get the large limit (question banks and
   // base64 spreadsheets); everything else, including unauthenticated login, is capped at 100 KB.
-  app.use('/api/admin',  express.json({ limit: '12mb' }));
+  app.use('/api/admin', requireAdmin, express.json({ limit: '12mb' }));
   app.use(express.json({ limit: '100kb' }));
 
   // Health
   app.get('/api/health', async (_req, res) => {
-    res.json({ ok: true, database: 'sqlite' });
+    res.json({ ok: true, database: config.dbDriver });
   });
 
   // Readiness probe for load balancers / orchestrators: database reachable and question banks readable.
@@ -1468,7 +1483,7 @@ async function bootstrapServer() {
       return;
     }
     await database.setAdminPasswordHash(hashPassword(password));
-    audit('ADMIN_PASSWORD_SET', { reason: 'Initial administrator password claimed through the setup screen.', metadata: { ip: clientIp(req) } });
+    await audit('ADMIN_PASSWORD_SET', { reason: 'Initial administrator password claimed through the setup screen.', metadata: { ip: clientIp(req) } });
     const existing = extractSessionToken(req);
     if (existing) {
       await database.deleteSessionByHash(hashToken(existing.token));
@@ -1578,13 +1593,13 @@ async function bootstrapServer() {
     }
     res.json({
       role: 'student',
-      student: serializeParticipant(student, false),
+      student: await serializeParticipant(student, false),
     });
   });
 
   // --- Participant Routes (strictly scoped to own session only) ---
 
-  const computeEffectiveChannelStatus = async (
+  const computeEffectiveChannelStatus = (
     quiz: StoredQuiz,
     nowMs: number
   ): 'draft' | 'upcoming' | 'active' | 'expired' | 'closed' => {
@@ -1614,24 +1629,24 @@ async function bootstrapServer() {
     const nowMs = Date.now();
     const serverNow = new Date(nowMs).toISOString();
 
-    const quizzes = (await database.listQuizzes())
-
-      .filter((q) => {
-        // Draft channels MUST remain hidden from students
-        if (q.status === 'draft') return false;
-        const hasAttempt = studentAttempts.some((a) => a.quizId === q.id);
-        const eligible = isParticipantEligible(q.config, studentSpecialId);
-        // Active/published channels appear to eligible students (or those with an existing attempt)
-        if (q.status === 'active') return eligible || hasAttempt;
-        // Closed channels appear only if the student has an attempt or was explicitly assigned
-        return q.status === 'closed' && (hasAttempt || eligible);
-      })
-      .map((q) => {
-        const myAttempts = studentAttempts
-          .filter((a) => a.quizId === q.id)
-          .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-        const latest = myAttempts[0] || null;
-        if (latest) finalizeIfExpired(latest, q);
+    const quizzes = await Promise.all(
+      (await database.listQuizzes())
+        .filter((q) => {
+          // Draft channels MUST remain hidden from students
+          if (q.status === 'draft') return false;
+          const hasAttempt = studentAttempts.some((a) => a.quizId === q.id);
+          const eligible = isParticipantEligible(q.config, studentSpecialId);
+          // Active/published channels appear to eligible students (or those with an existing attempt)
+          if (q.status === 'active') return eligible || hasAttempt;
+          // Closed channels appear only if the student has an attempt or was explicitly assigned
+          return q.status === 'closed' && (hasAttempt || eligible);
+        })
+        .map(async (q) => {
+          const myAttempts = studentAttempts
+            .filter((a) => a.quizId === q.id)
+            .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+          const latest = myAttempts[0] || null;
+          if (latest) await finalizeIfExpired(latest, q);
         const bank = getQuizBank(q);
         const features = q.config.features;
         const marking = q.config.marking;
@@ -1738,7 +1753,8 @@ async function bootstrapServer() {
               }
             : null,
         };
-      });
+      })
+    );
     res.json({ quizzes, serverNow });
   });
 
@@ -1766,9 +1782,9 @@ async function bootstrapServer() {
 
     if (existingAttempt) {
       if (existingAttempt.status === 'in_progress') {
-        const expired = finalizeIfExpired(existingAttempt, quiz);
+        const expired = await finalizeIfExpired(existingAttempt, quiz);
         if (!expired) {
-          if (isAttemptLockedByOtherSession(existingAttempt, currentSessionHash)) {
+          if (await isAttemptLockedByOtherSession(existingAttempt, currentSessionHash)) {
             res.status(409).json({
               error: 'This examination is already open in another browser or device.',
             });
@@ -1810,7 +1826,7 @@ async function bootstrapServer() {
     const otherInProgress = await database.getAnyInProgressAttemptForStudent(studentId);
     if (otherInProgress && otherInProgress.quizId !== quiz.id) {
       const otherQuiz = await database.getQuizById(otherInProgress.quizId);
-      const otherExpired = otherQuiz ? finalizeIfExpired(otherInProgress, otherQuiz) : false;
+      const otherExpired = otherQuiz ? await finalizeIfExpired(otherInProgress, otherQuiz) : false;
       if (!otherExpired) {
         res.status(409).json({
           error: 'You already have another examination in progress. Finish and submit it first.',
@@ -1990,8 +2006,8 @@ async function bootstrapServer() {
       res.status(404).json({ error: 'Quiz not found.' });
       return;
     }
-    finalizeIfExpired(attempt, quiz);
-    if (attempt.status === 'in_progress' && isAttemptLockedByOtherSession(attempt, req.sessionTokenHash!)) {
+    await finalizeIfExpired(attempt, quiz);
+    if (attempt.status === 'in_progress' && (await isAttemptLockedByOtherSession(attempt, req.sessionTokenHash!))) {
       res.status(409).json({
         error: 'This examination session is active on another browser or device.',
       });
@@ -2019,11 +2035,11 @@ async function bootstrapServer() {
       res.status(404).json({ error: 'Quiz not found.' });
       return;
     }
-    if (finalizeIfExpired(attempt, quiz) || attempt.status !== 'in_progress') {
+    if ((await finalizeIfExpired(attempt, quiz)) || attempt.status !== 'in_progress') {
       res.json({ ok: false, status: attempt.status, serverNow: new Date().toISOString() });
       return;
     }
-    if (isAttemptLockedByOtherSession(attempt, req.sessionTokenHash!)) {
+    if (await isAttemptLockedByOtherSession(attempt, req.sessionTokenHash!)) {
       res.status(409).json({ error: 'Session conflict: active on another device.' });
       return;
     }
@@ -2052,7 +2068,7 @@ async function bootstrapServer() {
     const questionId = cleanString(req.body?.questionId, 80);
     const displayedIdx = Number(req.body?.selectedOptionIndex);
 
-    if (finalizeIfExpired(attempt, quiz)) {
+    if (await finalizeIfExpired(attempt, quiz)) {
       recordUnsynchronizedResponse(
         attempt,
         questionId,
@@ -2077,7 +2093,7 @@ async function bootstrapServer() {
       res.status(409).json({ error: 'This attempt has already been submitted.' });
       return;
     }
-    if (isAttemptLockedByOtherSession(attempt, req.sessionTokenHash!)) {
+    if (await isAttemptLockedByOtherSession(attempt, req.sessionTokenHash!)) {
       res.status(409).json({
         error: 'This examination session is active on another browser or device.',
       });
@@ -2125,7 +2141,7 @@ async function bootstrapServer() {
       res.status(403).json({ error: 'Clearing responses is disabled for this examination.' });
       return;
     }
-    if (finalizeIfExpired(attempt, quiz)) {
+    if (await finalizeIfExpired(attempt, quiz)) {
       res.status(409).json({
         error: 'Time expired and your examination was automatically submitted.',
         attempt: serializeAttemptForStudent(attempt, quiz),
@@ -2134,6 +2150,12 @@ async function bootstrapServer() {
     }
     if (attempt.status !== 'in_progress') {
       res.status(409).json({ error: 'This attempt has already been submitted.' });
+      return;
+    }
+    if (await isAttemptLockedByOtherSession(attempt, req.sessionTokenHash!)) {
+      res.status(409).json({
+        error: 'This examination session is active on another browser or device.',
+      });
       return;
     }
     const questionId = cleanString(req.params.questionId, 80);
@@ -2163,7 +2185,7 @@ async function bootstrapServer() {
       return;
     }
     const features = quiz.config.features;
-    if (finalizeIfExpired(attempt, quiz)) {
+    if (await finalizeIfExpired(attempt, quiz)) {
       res.json({
         autoSubmitted: true,
         violationCount: attempt.violations.length,
@@ -2259,7 +2281,7 @@ async function bootstrapServer() {
       return;
     }
     if (attempt.status === 'in_progress') {
-      if (isAttemptLockedByOtherSession(attempt, req.sessionTokenHash!)) {
+      if (await isAttemptLockedByOtherSession(attempt, req.sessionTokenHash!)) {
         res.status(409).json({
           error: 'This examination session is active on another browser or device.',
         });
@@ -2271,8 +2293,14 @@ async function bootstrapServer() {
       const isExpired = nowMs >= Math.min(attemptExpMs, globalExpMs);
       const reason = cleanString(req.body?.reason, 20);
 
-      // Block manual submission if administrator disabled manualSubmit while time remains
-      if (!isExpired && reason === 'manual' && !quiz.config.features.manualSubmit) {
+      const isViolationAutoSubmit =
+        reason === 'violation' &&
+        quiz.config.features.autoSubmitOnViolations &&
+        attempt.violations.length >= Math.max(1, quiz.config.features.maxViolations);
+
+      // Block manual submission if administrator disabled manualSubmit while time remains.
+      // Never trust client-claimed "timeout" or "violation" unless server state confirms it.
+      if (!isExpired && !isViolationAutoSubmit && !quiz.config.features.manualSubmit) {
         res.status(403).json({
           error: 'Manual submission is disabled for this examination. Your attempt will auto-submit when time expires.',
         });
@@ -2314,9 +2342,11 @@ async function bootstrapServer() {
       const submissionReason: 'manual' | 'timeout' | 'global_deadline' | 'violation' =
         nowMs >= globalExpMs
           ? 'global_deadline'
-          : isExpired || reason === 'timeout'
+          : isExpired
             ? 'timeout'
-            : reason === 'violation'
+            : reason === 'violation' &&
+                quiz.config.features.autoSubmitOnViolations &&
+                attempt.violations.length >= Math.max(1, quiz.config.features.maxViolations)
               ? 'violation'
               : 'manual';
       const finalStatus: AttemptStatus =
@@ -2341,7 +2371,7 @@ async function bootstrapServer() {
   // --- Admin Routes (EVERY endpoint strictly gated by requireAdmin) ---
 
   app.get('/api/admin/overview', requireAdmin, async (_req, res) => {
-    finalizeAllExpiredAttempts();
+    await finalizeAllExpiredAttempts();
     const quizzes = await database.listQuizzes();
     const participantCounts = await database.countParticipants();
     const totals = await database.getAttemptTotals();
@@ -2354,7 +2384,9 @@ async function bootstrapServer() {
       ...violationAttempts.map((a) => a.studentId),
     ]);
 
-    const recentSubmissions = recentAttempts.map((att) => serializeAttemptForAdmin(att, quizMap, participantMap));
+    const recentSubmissions = await Promise.all(
+      recentAttempts.map((att) => serializeAttemptForAdmin(att, quizMap, participantMap))
+    );
 
     const recentViolations = violationAttempts
       .flatMap((att) => {
@@ -2721,6 +2753,32 @@ async function bootstrapServer() {
     }
   });
 
+  // Start a tie-breaker session for tied finalists
+  app.post('/api/admin/tiebreaker/sessions', requireAdmin, async (req, res) => {
+    try {
+      const { roundId, tiedScore, studentIds, totalQuestions, timePerQuestionSeconds } = req.body || {};
+      if (!roundId || typeof tiedScore !== 'number' || !Array.isArray(studentIds) || studentIds.length < 2) {
+        res.status(400).json({ error: 'roundId, tiedScore, and at least 2 studentIds are required.' });
+        return;
+      }
+      if (typeof database.startTiebreakerSession !== 'function') {
+        res.status(501).json({ error: 'Tie-breaker sessions require Supabase PostgreSQL (DB_DRIVER=supabase).' });
+        return;
+      }
+      const result = await database.startTiebreakerSession({
+        roundId: String(roundId),
+        tiedScore,
+        studentIds: studentIds.map((id: unknown) => String(id)).filter(Boolean),
+        totalQuestions: typeof totalQuestions === 'number' ? totalQuestions : undefined,
+        timePerQuestionSeconds: typeof timePerQuestionSeconds === 'number' ? timePerQuestionSeconds : undefined,
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      log.error('failed to start tie-breaker session', err);
+      res.status(500).json({ error: 'Failed to start tie-breaker session.' });
+    }
+  });
+
   // Get tie-breaker session details
   app.get('/api/admin/tiebreaker/sessions/:sessionId', requireAdmin, async (req, res) => {
     try {
@@ -2986,7 +3044,7 @@ async function bootstrapServer() {
       updatedAt: nowIso,
     };
     await database.insertQuiz(quiz);
-    audit('QUIZ_CREATED', {
+    await audit('QUIZ_CREATED', {
       quizId: quiz.id,
       reason: `Created quiz channel "${quiz.title}".`,
       metadata: { status: quiz.status, subject: quiz.subject },
@@ -3355,7 +3413,7 @@ async function bootstrapServer() {
       });
     }
 
-    audit('QUIZ_UPDATED', {
+    await audit('QUIZ_UPDATED', {
       quizId: quiz.id,
       reason: `Updated quiz channel "${quiz.title}".`,
       metadata: { status: quiz.status },
@@ -3407,7 +3465,7 @@ async function bootstrapServer() {
       updatedAt: nowIso,
     };
     await database.insertQuiz(copy);
-    audit('QUIZ_DUPLICATED', {
+    await audit('QUIZ_DUPLICATED', {
       quizId: copy.id,
       reason: `Duplicated quiz channel "${source.title}".`,
       metadata: { sourceQuizId: source.id },
@@ -3428,7 +3486,7 @@ async function bootstrapServer() {
       res.status(404).json({ error: 'Quiz not found.' });
       return;
     }
-    audit('QUIZ_DELETED', {
+    await audit('QUIZ_DELETED', {
       quizId: req.params.quizId,
       reason: `Deleted quiz channel "${item.label}" together with its attempts (recoverable from Trash).`,
       metadata: { quizTitle: item.label, attemptsRemoved: item.attemptsRemoved, trashId: item.id },
@@ -3547,7 +3605,7 @@ async function bootstrapServer() {
           importedCount += 1;
         }
       });
-      audit('PARTICIPANTS_IMPORTED', {
+      await audit('PARTICIPANTS_IMPORTED', {
         reason: `Imported ${importedCount} participant(s) from "${filename}".`,
         metadata: {
           importedCount,
@@ -3570,7 +3628,7 @@ async function bootstrapServer() {
   });
 
   app.get('/api/admin/students', requireAdmin, async (_req, res) => {
-    finalizeAllExpiredAttempts();
+    await finalizeAllExpiredAttempts();
     const participants = await database.listParticipants();
     const context = await buildParticipantStatsContext();
     const list = await Promise.all(participants.map((s) => serializeParticipant(s, true, context)));
@@ -3616,12 +3674,12 @@ async function bootstrapServer() {
       updatedAt: nowIso,
     };
     await database.insertParticipant(participant);
-    audit('PARTICIPANT_CREATED', {
+    await audit('PARTICIPANT_CREATED', {
       targetStudentId: participant.id,
       targetSpecialId: participant.specialId,
       reason: 'Registered a participant manually.',
     });
-    res.status(201).json({ student: serializeParticipant(participant, true) });
+    res.status(201).json({ student: await serializeParticipant(participant, true) });
   });
 
   // Disabled random bulk generation per organizing-team requirements
@@ -3669,14 +3727,14 @@ async function bootstrapServer() {
     }
     student.updatedAt = new Date().toISOString();
     await database.updateParticipant(student);
-    audit('PARTICIPANT_UPDATED', {
+    await audit('PARTICIPANT_UPDATED', {
       targetStudentId: student.id,
       targetSpecialId: student.specialId,
       reason: 'Updated participant details.',
       // Field names only: never record PIN / receipt values.
       metadata: { fieldsChanged: Object.keys(req.body || {}).filter((k) => k !== 'pin' && k !== 'receiptNumber') },
     });
-    res.json({ student: serializeParticipant(student, true) });
+    res.json({ student: await serializeParticipant(student, true) });
   });
 
   app.put('/api/admin/students/:studentId/release-session', requireAdmin, async (req, res) => {
@@ -3754,7 +3812,7 @@ async function bootstrapServer() {
       res.status(404).json({ error: 'Participant not found.' });
       return;
     }
-    audit('PARTICIPANT_DELETED', {
+    await audit('PARTICIPANT_DELETED', {
       targetStudentId: req.params.studentId,
       targetSpecialId: existing?.specialId ?? null,
       reason: 'Deleted participant together with their attempts (recoverable from Trash).',
@@ -3771,12 +3829,14 @@ async function bootstrapServer() {
     const limit = clampInt(req.query.limit, 1, 50_000, 100);
     const offset = clampInt(req.query.offset, 0, 10_000_000, 0);
 
-    finalizeAllExpiredAttempts();
+    await finalizeAllExpiredAttempts();
     const { rows, total } = await database.queryAttempts({ quizId, status, search }, limit, offset);
     const quizMap = new Map((await database.listQuizzes()).map((q) => [q.id, q]));
     const participantMap = await database.getParticipantsByIds(rows.map((a) => a.studentId));
     res.json({
-      attempts: rows.map((att) => serializeAttemptForAdmin(att, quizMap, participantMap)),
+      attempts: await Promise.all(
+        rows.map((att) => serializeAttemptForAdmin(att, quizMap, participantMap))
+      ),
       total,
       limit,
       offset,
@@ -3809,10 +3869,10 @@ async function bootstrapServer() {
         metadata: { quizTitle: quiz.title },
       });
     }
-    res.json({ attempt: serializeAttemptForAdmin(attempt) });
+    res.json({ attempt: await serializeAttemptForAdmin(attempt) });
   });
 
-  app.post('/api/admin/attempts/:attemptId/release-session', requireAdmin, async (req, res) => {
+  app.put('/api/admin/attempts/:attemptId/release-session', requireAdmin, async (req, res) => {
     const attempt = await database.getAttemptById(req.params.attemptId);
     const ok = await database.releaseAttemptSessionLock(req.params.attemptId);
     if (!ok || !attempt) {
@@ -3840,7 +3900,7 @@ async function bootstrapServer() {
       res.status(404).json({ error: 'Attempt not found.' });
       return;
     }
-    audit('ATTEMPT_DELETED', {
+    await audit('ATTEMPT_DELETED', {
       attemptId: req.params.attemptId,
       quizId: existing?.quizId ?? null,
       targetStudentId: existing?.studentId ?? null,
@@ -3865,7 +3925,7 @@ async function bootstrapServer() {
   app.post('/api/admin/trash/:trashId/restore', requireAdmin, async (req, res) => {
     try {
       const item = await database.restoreTrashItem(req.params.trashId);
-      audit('TRASH_RESTORED', {
+      await audit('TRASH_RESTORED', {
         reason: `Restored ${item.kind} "${item.label}" from Trash.`,
         metadata: { kind: item.kind, trashId: item.id },
       });
@@ -3881,18 +3941,18 @@ async function bootstrapServer() {
 
   app.delete('/api/admin/trash/:trashId', requireAdmin, async (req, res) => {
     const summary = await database.getTrashItemSummary(req.params.trashId);
-    if (!summary || !database.purgeTrashItem(req.params.trashId)) {
+    if (!summary || !(await database.purgeTrashItem(req.params.trashId))) {
       res.status(404).json({ error: 'That item is no longer in the trash.' });
       return;
     }
-    audit('TRASH_PURGED', {
+    await audit('TRASH_PURGED', {
       reason: `Permanently deleted ${summary.kind} "${summary.label}" from Trash.`,
       metadata: { kind: summary.kind, trashId: summary.id },
     });
     res.json({ ok: true });
   });
 
-  app.put('/api/admin/quizzes/:quizId/leaderboard', requireAdmin, async (req, res) => {
+  app.get('/api/admin/quizzes/:quizId/leaderboard', requireAdmin, async (req, res) => {
     const quiz = await database.getQuizById(req.params.quizId);
     if (!quiz) {
       res.status(404).json({ error: 'Quiz not found.' });
@@ -3964,7 +4024,7 @@ async function bootstrapServer() {
       return;
     }
     await database.setAdminPasswordHash(hashPassword(newPassword));
-    audit('ADMIN_PASSWORD_CHANGED', { reason: 'Administrator password changed; all admin sessions revoked.' });
+    await audit('ADMIN_PASSWORD_CHANGED', { reason: 'Administrator password changed; all admin sessions revoked.' });
     await database.revokeAllAdminSessions();
     const { rawToken } = await createPersistentSession({ role: 'admin' });
     setSessionCookie(req, res, rawToken);
